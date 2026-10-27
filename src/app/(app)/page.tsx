@@ -1,7 +1,8 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAppContext } from "@/lib/auth";
+import { formatNumber } from "@/lib/format";
 import { trialDaysLeft } from "@/lib/subscription";
 
 // Placeholder home until the dashboard (Phase 6) and sell screen (Phase 3) exist.
@@ -10,6 +11,7 @@ export default async function HomePage() {
   const t = await getTranslations("home");
   const tRoles = await getTranslations("roles");
   const tSub = await getTranslations("subscription");
+  const locale = await getLocale();
 
   const daysLeft =
     ctx.subscription?.status === "trialing" && ctx.subscription.trialEndsAt
@@ -41,7 +43,7 @@ export default async function HomePage() {
             <CardTitle className="flex flex-wrap items-center gap-2">
               {ctx.subscription ? tSub(ctx.subscription.status) : "—"}
               {daysLeft !== null && (
-                <Badge variant="secondary">{t("trialDaysLeft", { days: daysLeft })}</Badge>
+                <Badge variant="secondary">{t("trialDaysLeft", { days: daysLeft, daysText: formatNumber(daysLeft, locale) })}</Badge>
               )}
             </CardTitle>
           </CardHeader>

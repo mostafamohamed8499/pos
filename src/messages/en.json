@@ -55,7 +55,7 @@
     "welcome": "Welcome, {name}",
     "store": "Branch",
     "role": "Role",
-    "trialDaysLeft": "{days, plural, =0 {Ends today} one {# day left} other {# days left}}",
+    "trialDaysLeft": "{days, plural, =0 {Ends today} one {{daysText} day left} other {{daysText} days left}}",
     "subscriptionStatus": "Subscription",
     "comingSoon": "The sell screen and product management arrive in the next phases."
   },

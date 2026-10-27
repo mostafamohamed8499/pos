@@ -1,3 +1,4 @@
+import { intlLocale } from "@/i18n/config";
 import { roundHalfUp, type Piasters } from "./money";
 
 // Weight is always an integer number of grams.
@@ -22,7 +23,7 @@ export function weightLineTotal(grams: Grams, pricePerKg: Piasters): Piasters {
 /** Formats grams for display: 750 → "750 g", 1250 → "1.25 kg" (localized). */
 export function formatWeight(grams: Grams, locale: "ar" | "en" = "ar"): string {
   const nf = (max: number) =>
-    new Intl.NumberFormat(locale === "ar" ? "ar-EG" : "en-EG", { maximumFractionDigits: max });
+    new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: max });
   if (Math.abs(grams) < GRAMS_PER_KG) {
     return `${nf(0).format(grams)} ${locale === "ar" ? "جم" : "g"}`;
   }

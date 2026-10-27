@@ -49,7 +49,7 @@ insert into public.org_members (id, org_id, user_id, role) values
 
 insert into public.stores (id, org_id, name, code, phone, address, receipt_footer) values
   ('d3000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000001', 'فرع المعادي', 'MAADI',
-   '0225250000', 'شارع ٩، المعادي، القاهرة', 'شكرًا لزيارتكم');
+   '0225250000', 'شارع 9، المعادي، القاهرة', 'شكرًا لزيارتكم');
 
 insert into public.member_stores (member_id, store_id, org_id) values
   ('d2000000-0000-4000-8000-000000000002', 'd3000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000001');
@@ -122,11 +122,11 @@ select pg_temp.seed_product('d4000000-0000-4000-8000-000000000004', 'ملبن', 
   '[{"sell_by":"weight","price_per_kg":16000,"cost":11000,"sku":"SWT-MLB","plu":"401","stock":12000}]');
 
 -- By unit
-select pg_temp.seed_product('d4000000-0000-4000-8000-000000000005', 'مياه معدنية ٦٠٠ مل', 'Mineral water 600 ml',
+select pg_temp.seed_product('d4000000-0000-4000-8000-000000000005', 'مياه معدنية 600 مل', 'Mineral water 600 ml',
   '[{"sell_by":"unit","price":700,"cost":450,"sku":"DRK-WTR-600","barcode":"6224000000017","stock":120}]');
 select pg_temp.seed_product('d4000000-0000-4000-8000-000000000004', 'علبة شوكولاتة', 'Chocolate box',
   '[{"sell_by":"unit","price":8500,"cost":6000,"sku":"SWT-CHOC-BOX","barcode":"6224000000024","stock":30}]');
-select pg_temp.seed_product('d4000000-0000-4000-8000-000000000003', 'بن مطحون عبوة ٢٥٠ جم', 'Ground coffee 250 g pack',
+select pg_temp.seed_product('d4000000-0000-4000-8000-000000000003', 'بن مطحون عبوة 250 جم', 'Ground coffee 250 g pack',
   '[{"sell_by":"unit","price":15000,"cost":11000,"sku":"COF-PK-250","barcode":"6224000000031","stock":40}]');
 
 insert into public.customers (org_id, name, phone) values

@@ -118,6 +118,7 @@ docs/phase1-plan.md    approved Phase 1 plan
 ## Conventions
 
 - **RTL first:** use logical utilities only (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `text-start`), never `ml/mr/left/right`. Flip directional icons with `rtl:-scale-x-100`. Inputs for email/phone/codes get `dir="ltr"`.
+- **Digits:** Western digits (0-9) everywhere, including the Arabic UI, messages and seed data. Format numbers/dates only through `formatNumber` / `formatDateTime` (`src/lib/format.ts`), `formatEgp`, `formatWeight`; they use `intlLocale()` (`ar-EG-u-nu-latn`). Never call `Intl.*` with a bare locale, and never use ICU `#` in messages: pass a pre-formatted string argument. `tests/unit/digits.test.ts` enforces this. Input parsing still accepts Arabic-Indic digits typed on an Arabic keyboard.
 - **Text:** every user-facing string goes in both `messages/ar.json` and `messages/en.json`. Keys are type-checked against `ar.json`. Server Actions return translation **keys**, not text.
 - **Names:** catalog entities have `name_ar` (required) and `name_en` (optional).
 - **Data access:** server code uses `createClient()` from `@/lib/supabase/server` (user session, RLS applies). There is no service-role client in the app yet. Add one only for platform jobs, server-only, never imported by client code.

@@ -35,8 +35,9 @@ describe("formatEgp", () => {
     expect(formatEgp(1250, "en")).toMatch(/12\.50/);
   });
 
-  it("formats piasters in Arabic with Arabic-Indic digits", () => {
-    expect(formatEgp(1250, "ar")).toContain("١٢٫٥٠");
+  it("formats piasters in Arabic with Western digits", () => {
+    expect(formatEgp(1250, "ar")).toContain("12.50");
+    expect(formatEgp(1250, "ar")).not.toMatch(/[\u0660-\u0669]/);
   });
 
   it("refuses non-integer piasters", () => {
@@ -71,6 +72,7 @@ describe("formatWeight", () => {
   it("shows grams under a kilogram and kilograms above", () => {
     expect(formatWeight(750, "en")).toBe("750 g");
     expect(formatWeight(1250, "en")).toBe("1.25 kg");
-    expect(formatWeight(500, "ar")).toBe("٥٠٠ جم");
+    expect(formatWeight(500, "ar")).toBe("500 جم");
+    expect(formatWeight(1250, "ar")).toBe("1.25 كجم");
   });
 });

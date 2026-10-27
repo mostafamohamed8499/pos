@@ -1,3 +1,5 @@
+import { intlLocale } from "@/i18n/config";
+
 // Money is always an integer number of piasters (1 EGP = 100 piasters).
 // Never use floating-point EGP values for arithmetic; convert only at the edges.
 
@@ -16,7 +18,7 @@ export function roundHalfUp(value: number): Piasters {
   return Math.sign(value) * Math.round(Math.abs(value));
 }
 
-/** Parses user input like "12.5" or "١٢٫٥" (Arabic-Indic digits) into piasters. */
+/** Parses user input like "12.5" into piasters. Also accepts Arabic-Indic digits typed on an Arabic keyboard. */
 export function parseEgp(input: string): Piasters | null {
   const normalized = input
     .trim()
@@ -28,10 +30,10 @@ export function parseEgp(input: string): Piasters | null {
   return Number.isSafeInteger(piasters) ? piasters : null;
 }
 
-/** Formats piasters as a localized EGP amount, e.g. "١٢٫٥٠ ج.م.‏" or "EGP 12.50". */
+/** Formats piasters as a localized EGP amount with Western digits, e.g. "12.50 ج.م.‏" or "EGP 12.50". */
 export function formatEgp(piasters: Piasters, locale: "ar" | "en" = "ar"): string {
   assertSafeInteger(piasters, "piasters");
-  return new Intl.NumberFormat(locale === "ar" ? "ar-EG" : "en-EG", {
+  return new Intl.NumberFormat(intlLocale(locale), {
     style: "currency",
     currency: "EGP",
     minimumFractionDigits: 2,
