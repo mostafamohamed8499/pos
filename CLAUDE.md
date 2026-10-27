@@ -50,7 +50,8 @@ If `docker` isn't on PATH in a non-login shell, prefix commands with
 10. **Identity columns are immutable.** The `protect_identity_columns` trigger rejects any UPDATE that changes `org_id`, `store_id`, `user_id`, `member_id`, `created_by`, `opened_by`, `client_uuid`, `order_id`, `return_id` or `order_item_id`, for every role. Rows never move between tenants or branches.
 11. **Direct writes are deliberately narrow.** Members can't be inserted from the app until the invite flow ships (Phase 5). Cashiers can only insert `open` orders, and add lines or sale payments only to their own open orders. They can only close their own open shift, and never set opening or expected cash (`guard_shift_update`). Anything more goes through security-definer RPCs.
 12. **Audit:** `audit_row_change` trigger logs config tables fully and orders/payments on UPDATE.
-13. Authorization lives in the database (RLS + security-definer RPCs). UI checks only hide things. Server Actions re-check the session.
+13. **Every manual stock change goes through `adjust_stock()`** (reasons `received`, `damaged`, `count`, `correction`). It locks the level row, so a count computes `counted − on_hand` safely, and it is idempotent on `client_uuid`. Never insert manual movements from app code.
+14. Authorization lives in the database (RLS + security-definer RPCs). UI checks only hide things. Server Actions re-check the session.
 
 ## Roles & access
 
@@ -81,10 +82,14 @@ Policies use `col in (select private.user_org_ids(...))` so the set is computed 
 | `…0008_rls` | enable + force RLS, every policy, revoke `anon` |
 | `…0009_onboarding` | `handle_new_user` (profile on signup), `public.create_organization(...)` RPC |
 | `…0010_hardening` | identity-column immutability, narrower order/shift/payment/member policies, race-free onboarding, `private.can_write_order` |
+| `…0011_catalog_inventory` | Phase 2: `products.search_text` (Arabic-normalised, trigram), `products.image_path`, `product_variants.low_stock_threshold`, `org_barcode_counters` + EAN-13 auto-barcodes, `inventory_movements.reason_code` + `seq`, RPCs `adjust_stock`, `variant_movements`, `search_products`, `search_inventory`, `save_product`, `import_products`, `catalog_conflicts`, `reorder_categories`, storage bucket `product-images` |
 
 Notes:
 - `order_items` and `return_items` carry `store_id` too (beyond the original plan) so branch RLS is a direct column check and offline sync can filter by branch.
 - VAT: `products.tax_rate_bp` (basis points, default 0), `organizations.prices_include_tax`, and tax columns on orders/lines. Unused until a shop enables tax (ETA is Phase 9).
+- **Barcodes:** a variant saved without a barcode gets an internal EAN-13 `29` + 10-digit per-org sequence + check digit (`assign_variant_barcode`). Prefixes `20`–`28` are reserved for scale-printed labels (Phase 3). User barcodes are kept; 13-digit numeric ones must have a valid check digit.
+- **Unit ↔ weight is fixed** once a variant has stock history (`private.assert_sell_by_unchanged`, used by `save_product` and `import_products`): 12 pieces must never turn into 12 g. Add a new variant instead.
+- **Low stock:** `product_variants.low_stock_threshold` (pieces or grams), one value per variant applied in every branch. Status: `on_hand <= 0` → out, `<= threshold` → low.
 - Never edit an applied migration. Add a new timestamped file, run `pnpm db:reset && pnpm test:db && pnpm db:types`.
 
 ## Onboarding flow
@@ -102,9 +107,14 @@ src/
   app/                 routes only (thin): (auth)/login, (auth)/signup, auth/callback,
                        (onboarding)/onboarding, (app)/ (guarded shell), manifest.ts, icons/
   features/<area>/     vertical slices: actions.ts (Server Actions), schemas.ts (zod), components/
+                       catalog/ (categories, products, variant-rules.ts shared with import),
+                       inventory/ (adjust, history), import-export/ (columns, parse, validate, export),
+                       app-shell/ (store switcher)
   components/ui/       shadcn (generated, avoid hand edits)
-  components/layout/   app shell pieces (locale switcher, centered card)
-  lib/                 auth.ts (DAL), supabase/{server,client,proxy}.ts, money.ts, weight.ts, form-state.ts
+  components/layout/   app shell pieces (sidebar, store switcher, locale switcher, centered card)
+  components/data/     list building blocks: URL-param filters, debounced search, pagination, stock badge
+  lib/                 auth.ts (DAL), supabase/{server,client,proxy}.ts, money.ts, weight.ts, quantity.ts,
+                       barcode.ts, numbers.ts, format.ts, search-normalize.ts, form-state.ts, action-result.ts
   i18n/                config, request config, setLocale action, next-intl type augmentation
   messages/            ar.json (source of truth for keys), en.json
   types/database.ts    generated, do not edit
@@ -122,7 +132,14 @@ docs/phase1-plan.md    approved Phase 1 plan
 - **Text:** every user-facing string goes in both `messages/ar.json` and `messages/en.json`. Keys are type-checked against `ar.json`. Server Actions return translation **keys**, not text.
 - **Names:** catalog entities have `name_ar` (required) and `name_en` (optional).
 - **Data access:** server code uses `createClient()` from `@/lib/supabase/server` (user session, RLS applies). There is no service-role client in the app yet. Add one only for platform jobs, server-only, never imported by client code.
-- **Mutations** that touch several tables go through one security-definer RPC (atomic), like `create_organization`. Phase 3's `complete_order` will follow the same pattern.
+- **Mutations** that touch several tables go through one RPC (atomic), like `create_organization`, `save_product`, `import_products`. Phase 3's `complete_order` will follow the same pattern.
+- **Server Actions** return `ActionResult` (`src/lib/action-result.ts`): `{ ok: true, data }` or `{ ok: false, error, fieldErrors }`, with translation keys. They re-validate everything the browser validated and call `requireEditor()` for writes.
+- **Lists** keep filters in the URL (`?q=&category=&stock=&status=&page=`) via `useUrlParams`, and render on the server through `search_products` / `search_inventory` (50 per page).
+- **Search performance:** search functions are plpgsql so the pattern is computed once. SQL helpers with `set search_path` are never inlined, so don't call them per row in hot queries. Build per-row JSON only for the returned page. Target < 100 ms at 10,000 variants; check with `supabase/scripts/perf-search.sql`.
+- **Arabic search:** `private.normalize_search()` (SQL) and `normalizeSearch()` (`src/lib/search-normalize.ts`) must stay identical.
+- **Import/export:** one column list (`src/features/import-export/columns.ts`) drives the template, the parser and the export, so export → edit → import round-trips. Files are parsed in the browser. The server re-validates (`validateRows`) and checks the DB, and commit is all-or-nothing and refused while any row has an error. Existing variants are matched by SKU, else by barcode. The `stock` column only applies to new variants (negative values are accepted on update rows, since exports contain them). `active` is per variant and never archives a whole product. CSV exports escape formula-like cells (`CSV_FORMULA`) but leave negative numbers plain. The products export includes costs, so it is owners/managers only.
+- **Images:** public bucket `product-images`, path `{org_id}/{product_id}/{uuid}.webp`, resized to 800 px WebP in the browser, uploaded with the user's session. New products get a client-chosen id so the image can be uploaded before the first save.
+- **shadcn edits:** `dialog`, `sheet` and `sidebar` were adjusted so their screen-reader labels are translated. Keep that when re-adding components.
 - **Tests:** every migration that adds a table or policy ships pgTAP coverage: cross-tenant isolation, roles, and in-org tampering (`07_tampering`). Run `pnpm test:db`. Check that a new test fails before the fix.
 - Keep this file current when architecture or rules change.
 
@@ -134,7 +151,7 @@ The password for all of them is in `supabase/seed.sql`. `owner@demo.test` (owner
 ## Roadmap
 
 - **Phase 1 (done):** scaffold, full schema, RLS + tests, auth + onboarding + trial, seed, this file.
-- **Phase 2:** products & inventory management UI (incl. Excel import).
+- **Phase 2 (done):** categories, products + variants + images, per-branch inventory with adjustments/history/low stock, Excel/CSV import + export, search at 10k+ variants. Plan: `docs/phase2-plan.md`.
 - **Phase 3:** POS sell screen: barcode search, cart, weight items (incl. scale-printed barcodes via `scale_plu`), discounts, payments, receipt printing (ESC/POS 80mm). `complete_order` RPC writes order + lines + payments + sale movements atomically.
 - **Phase 4:** offline-first (IndexedDB/Dexie) + sync using `client_uuid`s.
 - **Phase 5:** shifts, returns, permissions/approvals (incl. member invitations).

@@ -75,7 +75,7 @@ create function tests.tenant_tables() returns setof text language sql immutable 
     'organizations', 'org_members', 'member_stores', 'stores', 'registers',
     'categories', 'products', 'product_variants', 'inventory_levels', 'inventory_movements',
     'customers', 'shifts', 'orders', 'order_items', 'payments', 'returns', 'return_items',
-    'subscriptions', 'audit_log'
+    'subscriptions', 'audit_log', 'org_barcode_counters'
   ]);
 $$;
 

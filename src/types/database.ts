@@ -99,14 +99,14 @@ isOneToOne: false
                   ]
                 },"inventory_movements": {
                   Row: {
-                    "client_uuid": string | null,"created_at": string,"created_by": string | null,"id": string,"order_id": string | null,"org_id": string,"qty_delta": number,"reason": string | null,"return_id": string | null,"store_id": string,"type": Database["public"]['Enums']["movement_type"],"unit_cost": number | null,"variant_id": string
+                    "client_uuid": string | null,"created_at": string,"created_by": string | null,"id": string,"order_id": string | null,"org_id": string,"qty_delta": number,"reason": string | null,"reason_code": string | null,"return_id": string | null,"seq": number,"store_id": string,"type": Database["public"]['Enums']["movement_type"],"unit_cost": number | null,"variant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_uuid"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"order_id"?: string | null,"org_id": string,"qty_delta": number,"reason"?: string | null,"return_id"?: string | null,"store_id": string,"type": Database["public"]['Enums']["movement_type"],"unit_cost"?: number | null,"variant_id": string
+                    "client_uuid"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"order_id"?: string | null,"org_id": string,"qty_delta": number,"reason"?: string | null,"reason_code"?: string | null,"return_id"?: string | null,"seq"?: never,"store_id": string,"type": Database["public"]['Enums']["movement_type"],"unit_cost"?: number | null,"variant_id": string
                   }
                   Update: {
-                    "client_uuid"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"order_id"?: string | null,"org_id"?: string,"qty_delta"?: number,"reason"?: string | null,"return_id"?: string | null,"store_id"?: string,"type"?: Database["public"]['Enums']["movement_type"],"unit_cost"?: number | null,"variant_id"?: string
+                    "client_uuid"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"order_id"?: string | null,"org_id"?: string,"qty_delta"?: number,"reason"?: string | null,"reason_code"?: string | null,"return_id"?: string | null,"seq"?: never,"store_id"?: string,"type"?: Database["public"]['Enums']["movement_type"],"unit_cost"?: number | null,"variant_id"?: string
                   }
                   Relationships: [
                     {
@@ -231,6 +231,26 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
+                },"org_barcode_counters": {
+                  Row: {
+                    "next_value": number,"org_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "next_value"?: number,"org_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "next_value"?: number,"org_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "org_barcode_counters_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: true
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"org_members": {
                   Row: {
                     "created_at": string,"id": string,"org_id": string,"role": Database["public"]['Enums']["org_role"],"status": Database["public"]['Enums']["member_status"],"updated_at": string,"user_id": string
@@ -333,14 +353,14 @@ isOneToOne: false
                   ]
                 },"product_variants": {
                   Row: {
-                    "barcode": string | null,"cost": number | null,"created_at": string,"id": string,"is_active": boolean,"name_ar": string | null,"name_en": string | null,"org_id": string,"price": number | null,"price_per_kg": number | null,"product_id": string,"scale_plu": string | null,"sell_by": Database["public"]['Enums']["sell_by"],"sku": string | null,"sort_order": number,"track_inventory": boolean,"updated_at": string
+                    "barcode": string | null,"cost": number | null,"created_at": string,"id": string,"is_active": boolean,"low_stock_threshold": number | null,"name_ar": string | null,"name_en": string | null,"org_id": string,"price": number | null,"price_per_kg": number | null,"product_id": string,"scale_plu": string | null,"sell_by": Database["public"]['Enums']["sell_by"],"sku": string | null,"sort_order": number,"track_inventory": boolean,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "barcode"?: string | null,"cost"?: number | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name_ar"?: string | null,"name_en"?: string | null,"org_id": string,"price"?: number | null,"price_per_kg"?: number | null,"product_id": string,"scale_plu"?: string | null,"sell_by"?: Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"track_inventory"?: boolean,"updated_at"?: string
+                    "barcode"?: string | null,"cost"?: number | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"low_stock_threshold"?: number | null,"name_ar"?: string | null,"name_en"?: string | null,"org_id": string,"price"?: number | null,"price_per_kg"?: number | null,"product_id": string,"scale_plu"?: string | null,"sell_by"?: Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"track_inventory"?: boolean,"updated_at"?: string
                   }
                   Update: {
-                    "barcode"?: string | null,"cost"?: number | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name_ar"?: string | null,"name_en"?: string | null,"org_id"?: string,"price"?: number | null,"price_per_kg"?: number | null,"product_id"?: string,"scale_plu"?: string | null,"sell_by"?: Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"track_inventory"?: boolean,"updated_at"?: string
+                    "barcode"?: string | null,"cost"?: number | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"low_stock_threshold"?: number | null,"name_ar"?: string | null,"name_en"?: string | null,"org_id"?: string,"price"?: number | null,"price_per_kg"?: number | null,"product_id"?: string,"scale_plu"?: string | null,"sell_by"?: Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"track_inventory"?: boolean,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -353,14 +373,14 @@ isOneToOne: false
                   ]
                 },"products": {
                   Row: {
-                    "category_id": string | null,"created_at": string,"description": string | null,"id": string,"image_url": string | null,"is_active": boolean,"name_ar": string,"name_en": string | null,"org_id": string,"tax_rate_bp": number,"updated_at": string
+                    "category_id": string | null,"created_at": string,"description": string | null,"id": string,"image_path": string | null,"is_active": boolean,"name_ar": string,"name_en": string | null,"org_id": string,"search_text": string,"tax_rate_bp": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id"?: string | null,"created_at"?: string,"description"?: string | null,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"org_id": string,"tax_rate_bp"?: number,"updated_at"?: string
+                    "category_id"?: string | null,"created_at"?: string,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"org_id": string,"search_text"?: string,"tax_rate_bp"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "category_id"?: string | null,"created_at"?: string,"description"?: string | null,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"org_id"?: string,"tax_rate_bp"?: number,"updated_at"?: string
+                    "category_id"?: string | null,"created_at"?: string,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"org_id"?: string,"search_text"?: string,"tax_rate_bp"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -565,8 +585,42 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "create_organization":
+            "adjust_stock":
+{ Args: { "p_client_uuid"?: string,"p_note"?: string,"p_quantity": number,"p_reason": string,"p_store_id": string,"p_unit_cost"?: number,"p_variant_id": string }; Returns: {
+              "movement_id": string,"on_hand": number,"qty_delta": number
+            }[]
+                           },
+"catalog_conflicts":
+{ Args: { "p_barcodes": (string)[],"p_org_id": string,"p_skus": (string)[] }; Returns: {
+              "has_movements": boolean,"kind": string,"product_name_ar": string,"sell_by": Database["public"]['Enums']["sell_by"],"value": string,"variant_id": string
+            }[]
+                           },
+"create_organization":
 { Args: { "p_locale"?: string,"p_org_name": string,"p_store_address"?: string,"p_store_name": string,"p_store_phone"?: string }; Returns: string
+                           },
+"import_products":
+{ Args: { "p_rows": Json,"p_store_id": string }; Returns: Json
+                           },
+"reorder_categories":
+{ Args: { "p_ids": (string)[] }; Returns: undefined
+                           },
+"save_product":
+{ Args: { "p_product": Json,"p_product_id": string,"p_variants": Json }; Returns: string
+                           },
+"search_inventory":
+{ Args: { "p_category_id"?: string,"p_limit"?: number,"p_offset"?: number,"p_query"?: string,"p_stock"?: string,"p_store_id": string }; Returns: {
+              "barcode": string,"category_name_ar": string,"category_name_en": string,"low_stock_threshold": number,"on_hand": number,"product_id": string,"product_name_ar": string,"product_name_en": string,"sell_by": Database["public"]['Enums']["sell_by"],"sku": string,"stock_status": string,"total_count": number,"variant_id": string,"variant_name_ar": string,"variant_name_en": string
+            }[]
+                           },
+"search_products":
+{ Args: { "p_category_id"?: string,"p_limit"?: number,"p_offset"?: number,"p_query"?: string,"p_status"?: string,"p_stock"?: string,"p_store_id": string }; Returns: {
+              "category_id": string,"category_name_ar": string,"category_name_en": string,"id": string,"image_path": string,"is_active": boolean,"name_ar": string,"name_en": string,"stock_status": string,"total_count": number,"variants": Json
+            }[]
+                           },
+"variant_movements":
+{ Args: { "p_before_seq"?: number,"p_limit"?: number,"p_store_id": string,"p_variant_id": string }; Returns: {
+              "actor_name": string,"balance_after": number,"created_at": string,"id": string,"note": string,"order_id": string,"qty_delta": number,"reason_code": string,"return_id": string,"seq": number,"total_count": number,"type": Database["public"]['Enums']["movement_type"],"unit_cost": number
+            }[]
                            }
           }
           Enums: {

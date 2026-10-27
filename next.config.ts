@@ -7,6 +7,12 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 // per-user, so there is no static shell to gain, and the locale cookie must be
 // read in the root layout to set <html lang dir>.
 const nextConfig: NextConfig = {
+  experimental: {
+    serverActions: {
+      // Product import sends up to 5,000 rows to a Server Action.
+      bodySizeLimit: "10mb",
+    },
+  },
   turbopack: {
     rules: {
       "*.css": {

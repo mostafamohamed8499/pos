@@ -1,6 +1,22 @@
 # Phase 2 Plan — Products & Inventory Management (for approval)
 
-Status: **DRAFT — awaiting approval. No Phase 2 code written yet.**
+Status: **Approved and implemented (2026-10-27).** Deviations from this draft:
+- Added `save_product()`: product + variants save in one transaction, with a client-chosen product id so images can upload before the first save.
+- Import matches existing variants by SKU, **else by barcode**, so exported files of products without a SKU re-import as updates, not duplicates.
+- `inventory_movements.seq` (identity) orders the ledger; rows in one transaction share `created_at`.
+- `search_products` / `search_inventory` are plpgsql (pattern computed once, JSON built only for the page). Measured with 10,000 products / 12,000 variants: 5–85 ms.
+- Sidebar defaults to an icon rail below 1024 px when the user hasn't chosen a state.
+- After independent security + code review:
+  - `sell_by` is locked once a variant has stock history.
+  - Import `active` is per variant.
+  - Negative stock in files is accepted on update rows.
+  - Numeric Excel barcodes are checked for lost leading zeros.
+  - Windows-1256 CSVs are decoded.
+  - CSV formula escaping.
+  - Products export is owners/managers only.
+  - Image paths are validated in the DB.
+  - Idempotency keys are scoped to the org.
+  - History uses keyset paging.
 
 Decisions (2026-10-27): imports are blocked until every row is valid (all-or-nothing) · existing SKUs are updated · one low-stock threshold per variant for all branches · product images use public URLs (writes restricted).
 Out of scope: anything from Phase 3+ (sell screen, cart, scale-barcode parsing, receipts, offline sync).

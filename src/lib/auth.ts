@@ -14,13 +14,27 @@ export const ACTIVE_STORE_COOKIE = "active_store";
 type OrgRole = Database["public"]["Enums"]["org_role"];
 type SubscriptionStatus = Database["public"]["Enums"]["subscription_status"];
 
+export type StoreSummary = { id: string; name: string; code: string };
+
 export type AppContext = {
   user: { id: string; email: string | null; fullName: string | null };
   org: { id: string; name: string };
   role: OrgRole;
-  store: { id: string; name: string; code: string } | null;
+  /** Owners and managers edit catalog/stock; cashiers are read-only (RLS enforces it too). */
+  canEdit: boolean;
+  /** Branches this user can access (RLS-filtered). */
+  stores: StoreSummary[];
+  /** Active branch from the active_store cookie, falling back to the first one. */
+  store: StoreSummary | null;
   subscription: { status: SubscriptionStatus; trialEndsAt: string | null } | null;
 };
+
+/** Like requireAppContext, but sends cashiers away from edit-only pages. */
+export async function requireEditor(): Promise<AppContext> {
+  const ctx = await requireAppContext();
+  if (!ctx.canEdit) redirect("/");
+  return ctx;
+}
 
 /** Returns the signed-in user's id + email, or null. */
 export const getSessionUser = cache(async () => {
@@ -83,6 +97,8 @@ export const requireAppContext = cache(async (): Promise<AppContext> => {
     user: { ...sessionUser, fullName: profileRes.data?.full_name ?? null },
     org: membership.org,
     role: membership.role,
+    canEdit: membership.role === "owner" || membership.role === "manager",
+    stores,
     store,
     subscription: subscriptionRes.data
       ? { status: subscriptionRes.data.status, trialEndsAt: subscriptionRes.data.trial_ends_at }

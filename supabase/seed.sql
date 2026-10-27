@@ -123,11 +123,11 @@ select pg_temp.seed_product('d4000000-0000-4000-8000-000000000004', 'ملبن', 
 
 -- By unit
 select pg_temp.seed_product('d4000000-0000-4000-8000-000000000005', 'مياه معدنية 600 مل', 'Mineral water 600 ml',
-  '[{"sell_by":"unit","price":700,"cost":450,"sku":"DRK-WTR-600","barcode":"6224000000017","stock":120}]');
+  '[{"sell_by":"unit","price":700,"cost":450,"sku":"DRK-WTR-600","barcode":"6224000000011","stock":120}]');
 select pg_temp.seed_product('d4000000-0000-4000-8000-000000000004', 'علبة شوكولاتة', 'Chocolate box',
-  '[{"sell_by":"unit","price":8500,"cost":6000,"sku":"SWT-CHOC-BOX","barcode":"6224000000024","stock":30}]');
+  '[{"sell_by":"unit","price":8500,"cost":6000,"sku":"SWT-CHOC-BOX","barcode":"6224000000028","stock":30}]');
 select pg_temp.seed_product('d4000000-0000-4000-8000-000000000003', 'بن مطحون عبوة 250 جم', 'Ground coffee 250 g pack',
-  '[{"sell_by":"unit","price":15000,"cost":11000,"sku":"COF-PK-250","barcode":"6224000000031","stock":40}]');
+  '[{"sell_by":"unit","price":15000,"cost":11000,"sku":"COF-PK-250","barcode":"6224000000035","stock":40}]');
 
 insert into public.customers (org_id, name, phone) values
   ('d1000000-0000-4000-8000-000000000001', 'محمد علي', '01001234567');
