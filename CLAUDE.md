@@ -143,6 +143,12 @@ docs/phase1-plan.md    approved Phase 1 plan
 - **Tests:** every migration that adds a table or policy ships pgTAP coverage: cross-tenant isolation, roles, and in-org tampering (`07_tampering`). Run `pnpm test:db`. Check that a new test fails before the fix.
 - Keep this file current when architecture or rules change.
 
+## Git workflow
+
+- **One branch per phase**, named `phase-N-<topic>` (e.g. `phase-3-sell-screen`), cut from an up-to-date `main`.
+- Work and commit on the phase branch. When the phase is done (all checks green: `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build`, browser run-through, independent review), merge it into `main` and push `main` to `origin` (private GitHub repo).
+- Never commit directly to `main`.
+
 ## Local dev accounts (seed, local only)
 
 The password for all of them is in `supabase/seed.sql`. `owner@demo.test` (owner, "محمصة النخبة"),
