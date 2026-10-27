@@ -1,0 +1,692 @@
+
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
+
+export type Database = {
+  
+  "public": {
+          Tables: {
+            "audit_log": {
+                  Row: {
+                    "action": string,"actor_id": string | null,"created_at": string,"entity": string,"entity_id": string | null,"id": number,"new_data": Json | null,"old_data": Json | null,"org_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"actor_id"?: string | null,"created_at"?: string,"entity": string,"entity_id"?: string | null,"id"?: never,"new_data"?: Json | null,"old_data"?: Json | null,"org_id"?: string | null
+                  }
+                  Update: {
+                    "action"?: string,"actor_id"?: string | null,"created_at"?: string,"entity"?: string,"entity_id"?: string | null,"id"?: never,"new_data"?: Json | null,"old_data"?: Json | null,"org_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "audit_log_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"categories": {
+                  Row: {
+                    "created_at": string,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"org_id": string,"parent_id": string | null,"sort_order": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"org_id": string,"parent_id"?: string | null,"sort_order"?: number,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"org_id"?: string,"parent_id"?: string | null,"sort_order"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "categories_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "categories_parent_id_org_id_fkey"
+      columns: ["parent_id","org_id"]
+isOneToOne: false
+      referencedRelation: "categories"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"customers": {
+                  Row: {
+                    "created_at": string,"email": string | null,"id": string,"is_active": boolean,"name": string,"notes": string | null,"org_id": string,"phone": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"org_id": string,"phone"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"org_id"?: string,"phone"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "customers_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"inventory_levels": {
+                  Row: {
+                    "on_hand": number,"org_id": string,"store_id": string,"updated_at": string,"variant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "on_hand"?: number,"org_id": string,"store_id": string,"updated_at"?: string,"variant_id": string
+                  }
+                  Update: {
+                    "on_hand"?: number,"org_id"?: string,"store_id"?: string,"updated_at"?: string,"variant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "inventory_levels_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "inventory_levels_variant_id_org_id_fkey"
+      columns: ["variant_id","org_id"]
+isOneToOne: false
+      referencedRelation: "product_variants"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"inventory_movements": {
+                  Row: {
+                    "client_uuid": string | null,"created_at": string,"created_by": string | null,"id": string,"order_id": string | null,"org_id": string,"qty_delta": number,"reason": string | null,"return_id": string | null,"store_id": string,"type": Database["public"]['Enums']["movement_type"],"unit_cost": number | null,"variant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "client_uuid"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"order_id"?: string | null,"org_id": string,"qty_delta": number,"reason"?: string | null,"return_id"?: string | null,"store_id": string,"type": Database["public"]['Enums']["movement_type"],"unit_cost"?: number | null,"variant_id": string
+                  }
+                  Update: {
+                    "client_uuid"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"order_id"?: string | null,"org_id"?: string,"qty_delta"?: number,"reason"?: string | null,"return_id"?: string | null,"store_id"?: string,"type"?: Database["public"]['Enums']["movement_type"],"unit_cost"?: number | null,"variant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "inventory_movements_order_id_org_id_fkey"
+      columns: ["order_id","org_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "inventory_movements_return_id_org_id_fkey"
+      columns: ["return_id","org_id"]
+isOneToOne: false
+      referencedRelation: "returns"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "inventory_movements_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "inventory_movements_variant_id_org_id_fkey"
+      columns: ["variant_id","org_id"]
+isOneToOne: false
+      referencedRelation: "product_variants"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"member_stores": {
+                  Row: {
+                    "created_at": string,"member_id": string,"org_id": string,"store_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"member_id": string,"org_id": string,"store_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"member_id"?: string,"org_id"?: string,"store_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "member_stores_member_id_org_id_fkey"
+      columns: ["member_id","org_id"]
+isOneToOne: false
+      referencedRelation: "org_members"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "member_stores_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"order_items": {
+                  Row: {
+                    "created_at": string,"discount_amount": number,"id": string,"line_total": number,"name_ar": string,"name_en": string | null,"order_id": string,"org_id": string,"quantity": number,"sell_by": Database["public"]['Enums']["sell_by"],"sku": string | null,"sort_order": number,"store_id": string,"tax_amount": number,"tax_rate_bp": number,"unit_cost": number | null,"unit_price": number,"variant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"discount_amount"?: number,"id"?: string,"line_total": number,"name_ar": string,"name_en"?: string | null,"order_id": string,"org_id": string,"quantity": number,"sell_by": Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"store_id": string,"tax_amount"?: number,"tax_rate_bp"?: number,"unit_cost"?: number | null,"unit_price": number,"variant_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"discount_amount"?: number,"id"?: string,"line_total"?: number,"name_ar"?: string,"name_en"?: string | null,"order_id"?: string,"org_id"?: string,"quantity"?: number,"sell_by"?: Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"store_id"?: string,"tax_amount"?: number,"tax_rate_bp"?: number,"unit_cost"?: number | null,"unit_price"?: number,"variant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "order_items_order_id_store_id_fkey"
+      columns: ["order_id","store_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "order_items_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "order_items_variant_id_org_id_fkey"
+      columns: ["variant_id","org_id"]
+isOneToOne: false
+      referencedRelation: "product_variants"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"orders": {
+                  Row: {
+                    "change_due": number,"client_created_at": string | null,"client_uuid": string,"completed_at": string | null,"created_at": string,"created_by": string,"customer_id": string | null,"discount_total": number,"id": string,"note": string | null,"org_id": string,"paid_total": number,"receipt_number": string,"register_id": string,"returned_total": number,"shift_id": string | null,"status": Database["public"]['Enums']["order_status"],"store_id": string,"subtotal": number,"tax_total": number,"total": number,"updated_at": string,"void_reason": string | null,"voided_at": string | null,"voided_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "change_due"?: number,"client_created_at"?: string | null,"client_uuid": string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string,"customer_id"?: string | null,"discount_total"?: number,"id"?: string,"note"?: string | null,"org_id": string,"paid_total"?: number,"receipt_number": string,"register_id": string,"returned_total"?: number,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["order_status"],"store_id": string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"updated_at"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Update: {
+                    "change_due"?: number,"client_created_at"?: string | null,"client_uuid"?: string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string,"customer_id"?: string | null,"discount_total"?: number,"id"?: string,"note"?: string | null,"org_id"?: string,"paid_total"?: number,"receipt_number"?: string,"register_id"?: string,"returned_total"?: number,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["order_status"],"store_id"?: string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"updated_at"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "orders_customer_id_org_id_fkey"
+      columns: ["customer_id","org_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "orders_register_id_store_id_fkey"
+      columns: ["register_id","store_id"]
+isOneToOne: false
+      referencedRelation: "registers"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "orders_shift_id_store_id_fkey"
+      columns: ["shift_id","store_id"]
+isOneToOne: false
+      referencedRelation: "shifts"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "orders_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"org_members": {
+                  Row: {
+                    "created_at": string,"id": string,"org_id": string,"role": Database["public"]['Enums']["org_role"],"status": Database["public"]['Enums']["member_status"],"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"org_id": string,"role": Database["public"]['Enums']["org_role"],"status"?: Database["public"]['Enums']["member_status"],"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"org_id"?: string,"role"?: Database["public"]['Enums']["org_role"],"status"?: Database["public"]['Enums']["member_status"],"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "org_members_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"organizations": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"currency": string,"default_locale": string,"id": string,"name": string,"prices_include_tax": boolean,"settings": NonNullable<Json>,"slug": string,"timezone": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"name": string,"prices_include_tax"?: boolean,"settings"?: NonNullable<Json>,"slug": string,"timezone"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"name"?: string,"prices_include_tax"?: boolean,"settings"?: NonNullable<Json>,"slug"?: string,"timezone"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"payments": {
+                  Row: {
+                    "amount": number,"change_amount": number | null,"client_uuid": string | null,"created_at": string,"created_by": string,"id": string,"kind": Database["public"]['Enums']["payment_kind"],"method": Database["public"]['Enums']["payment_method"],"order_id": string | null,"org_id": string,"reference": string | null,"return_id": string | null,"shift_id": string | null,"status": Database["public"]['Enums']["payment_status"],"store_id": string,"tendered_amount": number | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"change_amount"?: number | null,"client_uuid"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"kind"?: Database["public"]['Enums']["payment_kind"],"method": Database["public"]['Enums']["payment_method"],"order_id"?: string | null,"org_id": string,"reference"?: string | null,"return_id"?: string | null,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["payment_status"],"store_id": string,"tendered_amount"?: number | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "amount"?: number,"change_amount"?: number | null,"client_uuid"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"kind"?: Database["public"]['Enums']["payment_kind"],"method"?: Database["public"]['Enums']["payment_method"],"order_id"?: string | null,"org_id"?: string,"reference"?: string | null,"return_id"?: string | null,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["payment_status"],"store_id"?: string,"tendered_amount"?: number | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "payments_order_id_store_id_fkey"
+      columns: ["order_id","store_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "payments_return_id_store_id_fkey"
+      columns: ["return_id","store_id"]
+isOneToOne: false
+      referencedRelation: "returns"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "payments_shift_id_store_id_fkey"
+      columns: ["shift_id","store_id"]
+isOneToOne: false
+      referencedRelation: "shifts"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "payments_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"plans": {
+                  Row: {
+                    "code": string,"created_at": string,"id": string,"is_active": boolean,"is_default": boolean,"limits": NonNullable<Json>,"name_ar": string,"name_en": string,"price_monthly": number,"sort_order": number,"trial_days": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"is_default"?: boolean,"limits"?: NonNullable<Json>,"name_ar": string,"name_en": string,"price_monthly": number,"sort_order"?: number,"trial_days"?: number,"updated_at"?: string
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"is_default"?: boolean,"limits"?: NonNullable<Json>,"name_ar"?: string,"name_en"?: string,"price_monthly"?: number,"sort_order"?: number,"trial_days"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"platform_admins": {
+                  Row: {
+                    "created_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"product_variants": {
+                  Row: {
+                    "barcode": string | null,"cost": number | null,"created_at": string,"id": string,"is_active": boolean,"name_ar": string | null,"name_en": string | null,"org_id": string,"price": number | null,"price_per_kg": number | null,"product_id": string,"scale_plu": string | null,"sell_by": Database["public"]['Enums']["sell_by"],"sku": string | null,"sort_order": number,"track_inventory": boolean,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "barcode"?: string | null,"cost"?: number | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name_ar"?: string | null,"name_en"?: string | null,"org_id": string,"price"?: number | null,"price_per_kg"?: number | null,"product_id": string,"scale_plu"?: string | null,"sell_by"?: Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"track_inventory"?: boolean,"updated_at"?: string
+                  }
+                  Update: {
+                    "barcode"?: string | null,"cost"?: number | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name_ar"?: string | null,"name_en"?: string | null,"org_id"?: string,"price"?: number | null,"price_per_kg"?: number | null,"product_id"?: string,"scale_plu"?: string | null,"sell_by"?: Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"track_inventory"?: boolean,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "product_variants_product_id_org_id_fkey"
+      columns: ["product_id","org_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"products": {
+                  Row: {
+                    "category_id": string | null,"created_at": string,"description": string | null,"id": string,"image_url": string | null,"is_active": boolean,"name_ar": string,"name_en": string | null,"org_id": string,"tax_rate_bp": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "category_id"?: string | null,"created_at"?: string,"description"?: string | null,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"org_id": string,"tax_rate_bp"?: number,"updated_at"?: string
+                  }
+                  Update: {
+                    "category_id"?: string | null,"created_at"?: string,"description"?: string | null,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"org_id"?: string,"tax_rate_bp"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "products_category_id_org_id_fkey"
+      columns: ["category_id","org_id"]
+isOneToOne: false
+      referencedRelation: "categories"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "products_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"profiles": {
+                  Row: {
+                    "created_at": string,"full_name": string | null,"id": string,"phone": string | null,"preferred_locale": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"full_name"?: string | null,"id": string,"phone"?: string | null,"preferred_locale"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"full_name"?: string | null,"id"?: string,"phone"?: string | null,"preferred_locale"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"registers": {
+                  Row: {
+                    "code": string,"created_at": string,"device_id": string | null,"id": string,"is_active": boolean,"last_seen_at": string | null,"name": string,"org_id": string,"store_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"device_id"?: string | null,"id"?: string,"is_active"?: boolean,"last_seen_at"?: string | null,"name": string,"org_id": string,"store_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"device_id"?: string | null,"id"?: string,"is_active"?: boolean,"last_seen_at"?: string | null,"name"?: string,"org_id"?: string,"store_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "registers_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"return_items": {
+                  Row: {
+                    "amount": number,"created_at": string,"id": string,"order_item_id": string,"org_id": string,"quantity": number,"restock": boolean,"return_id": string,"store_id": string,"variant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"created_at"?: string,"id"?: string,"order_item_id": string,"org_id": string,"quantity": number,"restock"?: boolean,"return_id": string,"store_id": string,"variant_id": string
+                  }
+                  Update: {
+                    "amount"?: number,"created_at"?: string,"id"?: string,"order_item_id"?: string,"org_id"?: string,"quantity"?: number,"restock"?: boolean,"return_id"?: string,"store_id"?: string,"variant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "return_items_order_item_id_org_id_fkey"
+      columns: ["order_item_id","org_id"]
+isOneToOne: false
+      referencedRelation: "order_items"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "return_items_return_id_store_id_fkey"
+      columns: ["return_id","store_id"]
+isOneToOne: false
+      referencedRelation: "returns"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "return_items_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "return_items_variant_id_org_id_fkey"
+      columns: ["variant_id","org_id"]
+isOneToOne: false
+      referencedRelation: "product_variants"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"returns": {
+                  Row: {
+                    "approved_by": string | null,"client_uuid": string,"created_at": string,"created_by": string,"id": string,"order_id": string,"org_id": string,"reason": string | null,"register_id": string | null,"shift_id": string | null,"status": Database["public"]['Enums']["return_status"],"store_id": string,"subtotal": number,"tax_total": number,"total": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approved_by"?: string | null,"client_uuid": string,"created_at"?: string,"created_by"?: string,"id"?: string,"order_id": string,"org_id": string,"reason"?: string | null,"register_id"?: string | null,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["return_status"],"store_id": string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"updated_at"?: string
+                  }
+                  Update: {
+                    "approved_by"?: string | null,"client_uuid"?: string,"created_at"?: string,"created_by"?: string,"id"?: string,"order_id"?: string,"org_id"?: string,"reason"?: string | null,"register_id"?: string | null,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["return_status"],"store_id"?: string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "returns_order_id_org_id_fkey"
+      columns: ["order_id","org_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "returns_register_id_store_id_fkey"
+      columns: ["register_id","store_id"]
+isOneToOne: false
+      referencedRelation: "registers"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "returns_shift_id_store_id_fkey"
+      columns: ["shift_id","store_id"]
+isOneToOne: false
+      referencedRelation: "shifts"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "returns_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"shifts": {
+                  Row: {
+                    "cash_difference": number | null,"client_uuid": string | null,"closed_at": string | null,"closed_by": string | null,"counted_cash": number | null,"created_at": string,"expected_cash": number | null,"id": string,"notes": string | null,"opened_at": string,"opened_by": string,"opening_cash": number,"org_id": string,"register_id": string,"status": Database["public"]['Enums']["shift_status"],"store_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cash_difference"?: never,"client_uuid"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"counted_cash"?: number | null,"created_at"?: string,"expected_cash"?: number | null,"id"?: string,"notes"?: string | null,"opened_at"?: string,"opened_by"?: string,"opening_cash"?: number,"org_id": string,"register_id": string,"status"?: Database["public"]['Enums']["shift_status"],"store_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "cash_difference"?: never,"client_uuid"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"counted_cash"?: number | null,"created_at"?: string,"expected_cash"?: number | null,"id"?: string,"notes"?: string | null,"opened_at"?: string,"opened_by"?: string,"opening_cash"?: number,"org_id"?: string,"register_id"?: string,"status"?: Database["public"]['Enums']["shift_status"],"store_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "shifts_register_id_store_id_fkey"
+      columns: ["register_id","store_id"]
+isOneToOne: false
+      referencedRelation: "registers"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "shifts_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"stores": {
+                  Row: {
+                    "address": string | null,"code": string,"created_at": string,"id": string,"is_active": boolean,"name": string,"org_id": string,"phone": string | null,"receipt_footer": string | null,"receipt_header": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"code": string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name": string,"org_id": string,"phone"?: string | null,"receipt_footer"?: string | null,"receipt_header"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "address"?: string | null,"code"?: string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"org_id"?: string,"phone"?: string | null,"receipt_footer"?: string | null,"receipt_header"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stores_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"subscriptions": {
+                  Row: {
+                    "cancel_at": string | null,"canceled_at": string | null,"created_at": string,"current_period_end": string | null,"current_period_start": string | null,"id": string,"org_id": string,"plan_id": string,"provider": string | null,"provider_customer_ref": string | null,"provider_subscription_ref": string | null,"status": Database["public"]['Enums']["subscription_status"],"trial_ends_at": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cancel_at"?: string | null,"canceled_at"?: string | null,"created_at"?: string,"current_period_end"?: string | null,"current_period_start"?: string | null,"id"?: string,"org_id": string,"plan_id": string,"provider"?: string | null,"provider_customer_ref"?: string | null,"provider_subscription_ref"?: string | null,"status": Database["public"]['Enums']["subscription_status"],"trial_ends_at"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "cancel_at"?: string | null,"canceled_at"?: string | null,"created_at"?: string,"current_period_end"?: string | null,"current_period_start"?: string | null,"id"?: string,"org_id"?: string,"plan_id"?: string,"provider"?: string | null,"provider_customer_ref"?: string | null,"provider_subscription_ref"?: string | null,"status"?: Database["public"]['Enums']["subscription_status"],"trial_ends_at"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "subscriptions_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: true
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "subscriptions_plan_id_fkey"
+      columns: ["plan_id"]
+isOneToOne: false
+      referencedRelation: "plans"
+      referencedColumns: ["id"]
+    }
+                  ]
+                }
+          }
+          Views: {
+            [_ in never]: never
+          }
+          Functions: {
+            "create_organization":
+{ Args: { "p_locale"?: string,"p_org_name": string,"p_store_address"?: string,"p_store_name": string,"p_store_phone"?: string }; Returns: string
+                           }
+          }
+          Enums: {
+            "member_status": "active"|"disabled","movement_type": "opening"|"purchase"|"sale"|"return"|"adjustment"|"waste"|"transfer_in"|"transfer_out","order_status": "open"|"completed"|"voided","org_role": "owner"|"manager"|"cashier","payment_kind": "sale"|"refund","payment_method": "cash"|"card"|"instapay"|"wallet"|"other","payment_status": "completed"|"voided","return_status": "completed"|"voided","sell_by": "unit"|"weight","shift_status": "open"|"closed","subscription_status": "trialing"|"active"|"past_due"|"canceled"
+          }
+          CompositeTypes: {
+            [_ in never]: never
+          }
+        }
+}
+
+type DatabaseWithoutInternals = Omit<Database, '__InternalSupabase'>
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never = never
+> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+  ? (DefaultSchema["Tables"] & DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never
+> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+  ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never
+> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+  ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never = never
+> = DefaultSchemaEnumNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+  ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+  : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never = never
+> = PublicCompositeTypeNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+  ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+  : never
+
+export const Constants = {
+  "public": {
+          Enums: {
+            "member_status": ["active", "disabled"],"movement_type": ["opening", "purchase", "sale", "return", "adjustment", "waste", "transfer_in", "transfer_out"],"order_status": ["open", "completed", "voided"],"org_role": ["owner", "manager", "cashier"],"payment_kind": ["sale", "refund"],"payment_method": ["cash", "card", "instapay", "wallet", "other"],"payment_status": ["completed", "voided"],"return_status": ["completed", "voided"],"sell_by": ["unit", "weight"],"shift_status": ["open", "closed"],"subscription_status": ["trialing", "active", "past_due", "canceled"]
+          }
+        }
+} as const

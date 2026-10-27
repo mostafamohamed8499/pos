@@ -1,0 +1,73 @@
+{
+  "app": {
+    "name": "POS",
+    "description": "Point of sale for retail shops"
+  },
+  "common": {
+    "language": "Language",
+    "arabic": "العربية",
+    "english": "English",
+    "signOut": "Sign out",
+    "unexpectedError": "Something went wrong. Please try again."
+  },
+  "auth": {
+    "loginTitle": "Sign in",
+    "loginDescription": "Sign in to manage your shop.",
+    "signupTitle": "Create account",
+    "signupDescription": "Start your 14-day free trial.",
+    "fullName": "Full name",
+    "email": "Email",
+    "password": "Password",
+    "passwordHint": "At least 8 characters.",
+    "login": "Sign in",
+    "signup": "Create account",
+    "noAccount": "Don't have an account?",
+    "haveAccount": "Already have an account?",
+    "invalidCredentials": "Incorrect email or password.",
+    "emailTaken": "This email is already registered.",
+    "checkEmail": "We sent a confirmation link to your email. Open it to finish signing up.",
+    "callbackError": "We couldn't confirm your account. The link is invalid or expired.",
+    "errors": {
+      "fullName": "Enter your name (at least 2 characters).",
+      "email": "Enter a valid email address.",
+      "password": "Password must be at least 8 characters."
+    }
+  },
+  "onboarding": {
+    "title": "Set up your shop",
+    "description": "One step and you're ready to sell. You can change this later.",
+    "orgName": "Business name",
+    "orgNamePlaceholder": "e.g. Al-Nokhba Roastery",
+    "storeName": "First branch name",
+    "storeNamePlaceholder": "e.g. Maadi branch",
+    "storePhone": "Branch phone (optional)",
+    "storeAddress": "Branch address (optional)",
+    "submit": "Start free trial",
+    "trialNote": "14-day free trial, no card required.",
+    "alreadyHasOrg": "You already have a business set up.",
+    "errors": {
+      "orgName": "Enter a business name (2 to 100 characters).",
+      "storeName": "Enter a branch name (up to 100 characters).",
+      "storePhone": "Invalid phone number."
+    }
+  },
+  "home": {
+    "welcome": "Welcome, {name}",
+    "store": "Branch",
+    "role": "Role",
+    "trialDaysLeft": "{days, plural, =0 {Ends today} one {# day left} other {# days left}}",
+    "subscriptionStatus": "Subscription",
+    "comingSoon": "The sell screen and product management arrive in the next phases."
+  },
+  "roles": {
+    "owner": "Owner",
+    "manager": "Manager",
+    "cashier": "Cashier"
+  },
+  "subscription": {
+    "trialing": "Trial",
+    "active": "Active",
+    "past_due": "Past due",
+    "canceled": "Canceled"
+  }
+}

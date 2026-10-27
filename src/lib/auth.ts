@@ -1,0 +1,91 @@
+import "server-only";
+import { cache } from "react";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import type { Database } from "@/types/database";
+
+// Data Access Layer: the only place pages read "who is the user and where are they working".
+// Authorization itself is enforced by RLS; these helpers decide what to render/redirect.
+
+export const ACTIVE_ORG_COOKIE = "active_org";
+export const ACTIVE_STORE_COOKIE = "active_store";
+
+type OrgRole = Database["public"]["Enums"]["org_role"];
+type SubscriptionStatus = Database["public"]["Enums"]["subscription_status"];
+
+export type AppContext = {
+  user: { id: string; email: string | null; fullName: string | null };
+  org: { id: string; name: string };
+  role: OrgRole;
+  store: { id: string; name: string; code: string } | null;
+  subscription: { status: SubscriptionStatus; trialEndsAt: string | null } | null;
+};
+
+/** Returns the signed-in user's id + email, or null. */
+export const getSessionUser = cache(async () => {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  if (!data?.claims) return null;
+  return { id: data.claims.sub, email: (data.claims.email as string | undefined) ?? null };
+});
+
+/** Active org memberships of the current user (RLS limits this to their own rows' orgs). */
+export const getMemberships = cache(async (userId: string) => {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("org_members")
+    .select("role, org:organizations!inner(id, name)")
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .order("created_at");
+  if (error) throw error;
+  return data;
+});
+
+/**
+ * Full context for app pages. Redirects to /login when signed out and to
+ * /onboarding when the user has no organization yet.
+ */
+export const requireAppContext = cache(async (): Promise<AppContext> => {
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) redirect("/login");
+
+  const memberships = await getMemberships(sessionUser.id);
+  if (memberships.length === 0) redirect("/onboarding");
+
+  const cookieStore = await cookies();
+  const preferredOrgId = cookieStore.get(ACTIVE_ORG_COOKIE)?.value;
+  const membership = memberships.find((m) => m.org.id === preferredOrgId) ?? memberships[0];
+
+  const supabase = await createClient();
+  const [profileRes, storesRes, subscriptionRes] = await Promise.all([
+    supabase.from("profiles").select("full_name").eq("id", sessionUser.id).maybeSingle(),
+    supabase
+      .from("stores")
+      .select("id, name, code")
+      .eq("org_id", membership.org.id)
+      .eq("is_active", true)
+      .order("created_at"),
+    supabase
+      .from("subscriptions")
+      .select("status, trial_ends_at")
+      .eq("org_id", membership.org.id)
+      .maybeSingle(),
+  ]);
+  if (storesRes.error) throw storesRes.error;
+
+  const preferredStoreId = cookieStore.get(ACTIVE_STORE_COOKIE)?.value;
+  const stores = storesRes.data;
+  const store = stores.find((s) => s.id === preferredStoreId) ?? stores[0] ?? null;
+
+  return {
+    user: { ...sessionUser, fullName: profileRes.data?.full_name ?? null },
+    org: membership.org,
+    role: membership.role,
+    store,
+    subscription: subscriptionRes.data
+      ? { status: subscriptionRes.data.status, trialEndsAt: subscriptionRes.data.trial_ends_at }
+      : null,
+  };
+});

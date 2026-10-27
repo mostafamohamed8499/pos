@@ -1,0 +1,215 @@
+-- Shared fixtures for pgTAP tests. Included with \ir from each test file, inside the
+-- test's transaction, so everything here is rolled back after the file runs.
+--
+-- Two tenants with deterministic ids:
+--   Org A: stores A1 + A2. owner A, manager A (A1 only), cashier A (A1 only)
+--   Org B: store B1. owner B
+--   super admin (platform_admins), outsider (signed up, no org)
+
+create extension if not exists pgtap with schema extensions;
+
+-- ---------------------------------------------------------------------------
+-- Helpers
+-- ---------------------------------------------------------------------------
+create schema tests;
+grant usage on schema tests to authenticated, anon;
+
+-- Impersonate a user for the rest of the transaction (use `reset role` to go back).
+create function tests.login_as(p_user_id uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', p_user_id, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+end;
+$$;
+
+create function tests.logout() returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', '', true);
+  perform set_config('role', 'postgres', true);
+end;
+$$;
+
+-- Tenant key column for a table.
+create function tests.org_column(p_table text) returns text language sql immutable as $$
+  select case when p_table = 'organizations' then 'id' else 'org_id' end;
+$$;
+
+-- Row counts as seen by the CURRENT role (security invoker, so RLS applies).
+create function tests.visible_count(p_table text, p_org uuid) returns bigint language plpgsql as $$
+declare n bigint;
+begin
+  execute format('select count(*) from public.%I where %I = $1', p_table, tests.org_column(p_table))
+    into n using p_org;
+  return n;
+end;
+$$;
+
+create function tests.update_count(p_table text, p_org uuid) returns bigint language plpgsql as $$
+declare n bigint;
+begin
+  execute format(
+    'with u as (update public.%1$I set %2$I = %2$I where %2$I = $1 returning 1) select count(*) from u',
+    p_table, tests.org_column(p_table))
+    into n using p_org;
+  return n;
+end;
+$$;
+
+create function tests.delete_count(p_table text, p_org uuid) returns bigint language plpgsql as $$
+declare n bigint;
+begin
+  execute format(
+    'with d as (delete from public.%1$I where %2$I = $1 returning 1) select count(*) from d',
+    p_table, tests.org_column(p_table))
+    into n using p_org;
+  return n;
+end;
+$$;
+
+grant execute on all functions in schema tests to authenticated, anon;
+
+-- Every tenant-scoped table, used by the isolation tests.
+create function tests.tenant_tables() returns setof text language sql immutable as $$
+  select unnest(array[
+    'organizations', 'org_members', 'member_stores', 'stores', 'registers',
+    'categories', 'products', 'product_variants', 'inventory_levels', 'inventory_movements',
+    'customers', 'shifts', 'orders', 'order_items', 'payments', 'returns', 'return_items',
+    'subscriptions', 'audit_log'
+  ]);
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Users
+-- ---------------------------------------------------------------------------
+insert into auth.users (id, email, aud, role, raw_user_meta_data) values
+  ('11111111-1111-1111-1111-111111111111', 'owner-a@test.local',   'authenticated', 'authenticated', '{"full_name":"Owner A"}'),
+  ('22222222-2222-2222-2222-222222222222', 'owner-b@test.local',   'authenticated', 'authenticated', '{"full_name":"Owner B"}'),
+  ('33333333-3333-3333-3333-333333333333', 'cashier-a@test.local', 'authenticated', 'authenticated', '{"full_name":"Cashier A"}'),
+  ('44444444-4444-4444-4444-444444444444', 'manager-a@test.local', 'authenticated', 'authenticated', '{"full_name":"Manager A"}'),
+  ('55555555-5555-5555-5555-555555555555', 'admin@test.local',     'authenticated', 'authenticated', '{"full_name":"Super Admin"}'),
+  ('66666666-6666-6666-6666-666666666666', 'outsider@test.local',  'authenticated', 'authenticated', '{"full_name":"Outsider","locale":"en"}');
+
+insert into public.platform_admins (user_id) values ('55555555-5555-5555-5555-555555555555');
+
+-- ---------------------------------------------------------------------------
+-- Org A
+-- ---------------------------------------------------------------------------
+insert into public.organizations (id, name, slug, created_by) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Org A', 'org-a-test', '11111111-1111-1111-1111-111111111111');
+
+insert into public.org_members (id, org_id, user_id, role) values
+  ('a0000000-0000-0000-0000-0000000000a1', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '11111111-1111-1111-1111-111111111111', 'owner'),
+  ('a0000000-0000-0000-0000-0000000000a3', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '33333333-3333-3333-3333-333333333333', 'cashier'),
+  ('a0000000-0000-0000-0000-0000000000a4', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '44444444-4444-4444-4444-444444444444', 'manager');
+
+insert into public.stores (id, org_id, name, code) values
+  ('a1000000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'A1', 'A1'),
+  ('a2000000-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'A2', 'A2');
+
+insert into public.member_stores (member_id, store_id, org_id) values
+  ('a0000000-0000-0000-0000-0000000000a3', 'a1000000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),
+  ('a0000000-0000-0000-0000-0000000000a4', 'a1000000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+
+insert into public.registers (id, org_id, store_id, name, code) values
+  ('a1e00000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'A1 R1', 'R1'),
+  ('a2e00000-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a2000000-0000-0000-0000-000000000002', 'A2 R1', 'R1');
+
+insert into public.categories (id, org_id, name_ar) values
+  ('ac000000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'مكسرات');
+insert into public.products (id, org_id, category_id, name_ar) values
+  ('ab000000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'ac000000-0000-0000-0000-000000000001', 'لوز');
+insert into public.product_variants (id, org_id, product_id, sell_by, price_per_kg, cost) values
+  ('a5000000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'ab000000-0000-0000-0000-000000000001', 'weight', 48000, 38000);
+
+insert into public.inventory_movements (org_id, store_id, variant_id, qty_delta, type, created_by) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000001', 10000, 'opening', '11111111-1111-1111-1111-111111111111');
+
+insert into public.customers (id, org_id, name, phone) values
+  ('acc00000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Customer A', '01000000001');
+
+insert into public.shifts (id, org_id, store_id, register_id, opened_by, opening_cash) values
+  ('a5f00000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'a1e00000-0000-0000-0000-000000000001', '33333333-3333-3333-3333-333333333333', 50000);
+
+insert into public.orders (id, org_id, store_id, register_id, shift_id, customer_id, client_uuid, receipt_number, status,
+                           subtotal, total, paid_total, created_by, completed_at) values
+  ('a0d00000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
+   'a1e00000-0000-0000-0000-000000000001', 'a5f00000-0000-0000-0000-000000000001', 'acc00000-0000-0000-0000-000000000001',
+   gen_random_uuid(), 'A1-R1-1', 'completed', 12000, 12000, 12000, '33333333-3333-3333-3333-333333333333', now());
+
+insert into public.order_items (id, org_id, store_id, order_id, variant_id, name_ar, sell_by, quantity, unit_price, line_total) values
+  ('a01e0000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
+   'a0d00000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000001', 'لوز', 'weight', 250, 48000, 12000);
+
+insert into public.payments (org_id, store_id, shift_id, kind, order_id, method, amount, created_by) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'a5f00000-0000-0000-0000-000000000001',
+   'sale', 'a0d00000-0000-0000-0000-000000000001', 'cash', 12000, '33333333-3333-3333-3333-333333333333');
+
+insert into public.returns (id, org_id, store_id, order_id, client_uuid, subtotal, total, created_by) values
+  ('a7e00000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
+   'a0d00000-0000-0000-0000-000000000001', gen_random_uuid(), 4800, 4800, '11111111-1111-1111-1111-111111111111');
+
+insert into public.return_items (org_id, store_id, return_id, order_item_id, variant_id, quantity, amount) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'a7e00000-0000-0000-0000-000000000001',
+   'a01e0000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000001', 100, 4800);
+
+insert into public.subscriptions (org_id, plan_id, status, trial_ends_at)
+  select 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', id, 'trialing', now() + interval '14 days'
+  from public.plans where code = 'starter';
+
+-- ---------------------------------------------------------------------------
+-- Org B
+-- ---------------------------------------------------------------------------
+insert into public.organizations (id, name, slug, created_by) values
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Org B', 'org-b-test', '22222222-2222-2222-2222-222222222222');
+
+insert into public.org_members (id, org_id, user_id, role) values
+  ('b0000000-0000-0000-0000-0000000000b2', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '22222222-2222-2222-2222-222222222222', 'owner');
+
+insert into public.stores (id, org_id, name, code) values
+  ('b1000000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'B1', 'B1');
+
+insert into public.registers (id, org_id, store_id, name, code) values
+  ('b1e00000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001', 'B1 R1', 'R1');
+
+insert into public.categories (id, org_id, name_ar) values
+  ('bc000000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'توابل');
+insert into public.products (id, org_id, category_id, name_ar) values
+  ('bb000000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'bc000000-0000-0000-0000-000000000001', 'كمون');
+insert into public.product_variants (id, org_id, product_id, sell_by, price) values
+  ('b5000000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'bb000000-0000-0000-0000-000000000001', 'unit', 1500);
+
+insert into public.inventory_movements (org_id, store_id, variant_id, qty_delta, type, created_by) values
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001', 'b5000000-0000-0000-0000-000000000001', 20, 'opening', '22222222-2222-2222-2222-222222222222');
+
+insert into public.customers (id, org_id, name) values
+  ('bcc00000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Customer B');
+
+insert into public.shifts (id, org_id, store_id, register_id, opened_by) values
+  ('b5f00000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001', 'b1e00000-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222');
+
+insert into public.orders (id, org_id, store_id, register_id, shift_id, client_uuid, receipt_number, status,
+                           subtotal, total, paid_total, created_by, completed_at) values
+  ('b0d00000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001',
+   'b1e00000-0000-0000-0000-000000000001', 'b5f00000-0000-0000-0000-000000000001', gen_random_uuid(), 'B1-R1-1', 'completed',
+   1500, 1500, 1500, '22222222-2222-2222-2222-222222222222', now());
+
+insert into public.order_items (id, org_id, store_id, order_id, variant_id, name_ar, sell_by, quantity, unit_price, line_total) values
+  ('b01e0000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001',
+   'b0d00000-0000-0000-0000-000000000001', 'b5000000-0000-0000-0000-000000000001', 'كمون', 'unit', 1, 1500, 1500);
+
+insert into public.payments (org_id, store_id, kind, order_id, method, amount, created_by) values
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001', 'sale',
+   'b0d00000-0000-0000-0000-000000000001', 'card', 1500, '22222222-2222-2222-2222-222222222222');
+
+insert into public.returns (id, org_id, store_id, order_id, client_uuid, subtotal, total, created_by) values
+  ('b7e00000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001',
+   'b0d00000-0000-0000-0000-000000000001', gen_random_uuid(), 1500, 1500, '22222222-2222-2222-2222-222222222222');
+
+insert into public.return_items (org_id, store_id, return_id, order_item_id, variant_id, quantity, amount) values
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001', 'b7e00000-0000-0000-0000-000000000001',
+   'b01e0000-0000-0000-0000-000000000001', 'b5000000-0000-0000-0000-000000000001', 1, 1500);
+
+insert into public.subscriptions (org_id, plan_id, status, trial_ends_at)
+  select 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', id, 'trialing', now() + interval '14 days'
+  from public.plans where code = 'starter';
