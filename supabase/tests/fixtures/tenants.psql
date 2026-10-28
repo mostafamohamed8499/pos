@@ -75,7 +75,8 @@ create function tests.tenant_tables() returns setof text language sql immutable 
     'organizations', 'org_members', 'member_stores', 'stores', 'registers',
     'categories', 'products', 'product_variants', 'inventory_levels', 'inventory_movements',
     'customers', 'shifts', 'orders', 'order_items', 'payments', 'returns', 'return_items',
-    'subscriptions', 'audit_log', 'org_barcode_counters'
+    'subscriptions', 'audit_log', 'org_barcode_counters',
+    'register_counters', 'member_pins', 'discount_approvals'
   ]);
 $$;
 
@@ -213,3 +214,21 @@ insert into public.return_items (org_id, store_id, return_id, order_item_id, var
 insert into public.subscriptions (org_id, plan_id, status, trial_ends_at)
   select 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', id, 'trialing', now() + interval '14 days'
   from public.plans where code = 'starter';
+
+-- ---------------------------------------------------------------------------
+-- POS (Phase 3): counters, PINs (owner A: 2580, manager A: 1357), approvals
+-- ---------------------------------------------------------------------------
+insert into public.register_counters (register_id, store_id, org_id, last_seq) values
+  ('a1e00000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 0),
+  ('b1e00000-0000-0000-0000-000000000001', 'b1000000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 0);
+
+insert into public.member_pins (member_id, org_id, pin_hash) values
+  ('a0000000-0000-0000-0000-0000000000a1', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', extensions.crypt('2580', extensions.gen_salt('bf', 4))),
+  ('a0000000-0000-0000-0000-0000000000a4', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', extensions.crypt('1357', extensions.gen_salt('bf', 4))),
+  ('b0000000-0000-0000-0000-0000000000b2', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', extensions.crypt('2580', extensions.gen_salt('bf', 4)));
+
+insert into public.discount_approvals (org_id, store_id, order_client_uuid, requested_by, approved_by, approved_amount, expires_at, used_at) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+   '33333333-3333-3333-3333-333333333333', '11111111-1111-1111-1111-111111111111', 100, now(), now()),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+   '22222222-2222-2222-2222-222222222222', '22222222-2222-2222-2222-222222222222', 100, now(), now());

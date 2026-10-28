@@ -103,37 +103,32 @@ select throws_ok($$ insert into public.payments (org_id, store_id, kind, order_i
           'a0d00000-0000-0000-0000-000000000001', 'cash', 99999, '33333333-3333-3333-3333-333333333333') $$,
   '42501', null, 'cashier cannot add payments to a completed order');
 
--- An open order that belongs to someone else is also off limits.
+-- Since 0012, sales are written only by complete_order: even the cashier's own open
+-- order, and managers, get no direct inserts.
 select tests.logout();
-insert into public.orders (id, org_id, store_id, register_id, client_uuid, receipt_number, created_by) values
-  ('a0d00000-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
-   'a1e00000-0000-0000-0000-000000000001', gen_random_uuid(), 'A1-R1-50', '44444444-4444-4444-4444-444444444444');
-select tests.login_as('33333333-3333-3333-3333-333333333333');
-select throws_ok($$ insert into public.order_items (org_id, store_id, order_id, variant_id, name_ar, sell_by, quantity, unit_price, line_total)
-  values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
-          'a0d00000-0000-0000-0000-000000000002', 'a5000000-0000-0000-0000-000000000001', 'x', 'weight', 1, 1, 1) $$,
-  '42501', null, 'cashier cannot add lines to another user''s open order');
-
--- Their own open order works end to end.
 insert into public.orders (id, org_id, store_id, register_id, client_uuid, receipt_number, created_by) values
   ('a0d00000-0000-0000-0000-000000000003', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
    'a1e00000-0000-0000-0000-000000000001', gen_random_uuid(), 'A1-R1-51', '33333333-3333-3333-3333-333333333333');
-select lives_ok($$ insert into public.order_items (org_id, store_id, order_id, variant_id, name_ar, sell_by, quantity, unit_price, line_total)
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select throws_ok($$ insert into public.orders (org_id, store_id, register_id, client_uuid, receipt_number, created_by)
+  values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'a1e00000-0000-0000-0000-000000000001',
+          gen_random_uuid(), 'A1-R1-92', '33333333-3333-3333-3333-333333333333') $$,
+  '42501', null, 'cashier cannot insert an open order directly');
+select throws_ok($$ insert into public.order_items (org_id, store_id, order_id, variant_id, name_ar, sell_by, quantity, unit_price, line_total)
   values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
           'a0d00000-0000-0000-0000-000000000003', 'a5000000-0000-0000-0000-000000000001', 'لوز', 'weight', 250, 48000, 12000) $$,
-  'cashier can add lines to their own open order');
-select lives_ok($$ insert into public.payments (org_id, store_id, kind, order_id, method, amount, created_by)
+  '42501', null, 'cashier cannot add lines directly, even to their own open order');
+select throws_ok($$ insert into public.payments (org_id, store_id, kind, order_id, method, amount, created_by)
   values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'sale',
           'a0d00000-0000-0000-0000-000000000003', 'cash', 12000, '33333333-3333-3333-3333-333333333333') $$,
-  'cashier can take payment on their own open order');
+  '42501', null, 'cashier cannot insert payments directly, even on their own open order');
 select tests.logout();
 
--- Managers can still work on any open order in their branch.
 select tests.login_as('44444444-4444-4444-4444-444444444444');
-select lives_ok($$ insert into public.payments (org_id, store_id, kind, order_id, method, amount, created_by)
+select throws_ok($$ insert into public.payments (org_id, store_id, kind, order_id, method, amount, created_by)
   values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'sale',
           'a0d00000-0000-0000-0000-000000000003', 'card', 100, '44444444-4444-4444-4444-444444444444') $$,
-  'manager can take payment on a cashier''s open order');
+  '42501', null, 'manager cannot insert payments directly either');
 select tests.logout();
 
 -- Even privileged connections can't re-home rows.

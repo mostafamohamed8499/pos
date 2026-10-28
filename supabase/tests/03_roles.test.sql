@@ -19,11 +19,11 @@ select lives_ok($$ insert into public.customers (org_id, name, phone)
   values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Walk-in', '01000000002') $$,
   'cashier can add a customer');
 
-select lives_ok($$ insert into public.orders (id, org_id, store_id, register_id, shift_id, client_uuid, receipt_number, created_by)
+select throws_ok($$ insert into public.orders (id, org_id, store_id, register_id, shift_id, client_uuid, receipt_number, created_by)
   values ('a0d00000-0000-0000-0000-0000000000c1', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
           'a1e00000-0000-0000-0000-000000000001', 'a5f00000-0000-0000-0000-000000000001',
           gen_random_uuid(), 'A1-R1-2', '33333333-3333-3333-3333-333333333333') $$,
-  'cashier can create an order in their branch');
+  '42501', null, 'cashier cannot insert orders directly (complete_order only)');
 
 select throws_ok($$ insert into public.orders (org_id, store_id, register_id, client_uuid, receipt_number, created_by)
   values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a2000000-0000-0000-0000-000000000002',
@@ -35,10 +35,10 @@ select throws_ok($$ insert into public.orders (org_id, store_id, register_id, cl
           'a1e00000-0000-0000-0000-000000000001', gen_random_uuid(), 'A1-R1-3', '11111111-1111-1111-1111-111111111111') $$,
   '42501', null, 'cashier cannot create an order on behalf of someone else');
 
-select lives_ok($$ insert into public.payments (org_id, store_id, kind, order_id, method, amount, created_by)
+select throws_ok($$ insert into public.payments (org_id, store_id, kind, order_id, method, amount, created_by)
   values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'sale',
-          'a0d00000-0000-0000-0000-0000000000c1', 'instapay', 100, '33333333-3333-3333-3333-333333333333') $$,
-  'cashier can take a payment on their open order');
+          'a0d00000-0000-0000-0000-000000000001', 'instapay', 100, '33333333-3333-3333-3333-333333333333') $$,
+  '42501', null, 'cashier cannot insert payments directly (complete_order only)');
 
 select is(tests.update_count('orders', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), 0::bigint,
   'cashier cannot edit orders');
