@@ -44,6 +44,7 @@ export class SyncEngine {
   private again = false;
   private timer: ReturnType<typeof setInterval> | null = null;
   private kickTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private recovered = false;
 
   constructor(
@@ -73,8 +74,22 @@ export class SyncEngine {
   stop() {
     if (this.timer) clearInterval(this.timer);
     if (this.kickTimer) clearTimeout(this.kickTimer);
+    if (this.retryTimer) clearTimeout(this.retryTimer);
     this.timer = null;
     this.kickTimer = null;
+    this.retryTimer = null;
+  }
+
+  /** After no answer, run again when the head of the queue's backoff ends (not only on the timer). */
+  private async scheduleRetry() {
+    if (!this.timer) return; // not started (tests drive run() by hand)
+    const head = await this.db.outbox.where("status").equals("pending").first();
+    if (!head) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.run();
+    }, Math.max(500, head.nextAttemptAt - this.clock.now()));
   }
 
   /** Soon after a local write (debounced, so a burst of changes goes in one cycle). */
@@ -119,7 +134,10 @@ export class SyncEngine {
   private async cycle() {
     if (!this.recovered) await this.recover();
     const pushed = await this.push();
-    if (pushed === "network") return this.set({ online: false });
+    if (pushed === "network") {
+      await this.scheduleRetry();
+      return this.set({ online: false });
+    }
     if (pushed === "auth") return this.set({ authExpired: true });
     await this.retryFailed();
     const pulled = await pullAll(this.db, this.transport, this.ctx.registerId);

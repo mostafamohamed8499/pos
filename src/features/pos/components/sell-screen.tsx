@@ -23,7 +23,7 @@ import { DEFAULT_SCALE_FORMAT, isValidScaleFormat, parseScaleBarcode } from "@/l
 import { PAGE_SIZE } from "../api";
 import { cartReducer, emptyCart, priceCart, type Cart, type CartOwner } from "../cart/cart-reducer";
 import { findCode, searchVariants } from "../offline/catalog";
-import type { HeldRow, SaleRow } from "../offline/db";
+import { getMeta, type HeldRow, type SaleRow } from "../offline/db";
 import { useLive } from "../offline/hooks";
 import { verifyPin } from "../offline/identity";
 import { proofMessage, sign } from "../offline/keys";
@@ -122,6 +122,15 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     needsApproval(priced.discountTotal, priced.subtotal, pos.maxCashierDiscountBp);
   const approvers = members.filter((m) => (m.role === "owner" || m.role === "manager") && m.wrapped);
   const actor = { memberId: me.memberId, userId: me.id, name: me.name };
+
+  // A pull changed prices or stock: show them (the open cart keeps the prices it was rung up at).
+  const catalogChangedAt = useLive(() => getMeta<string>(db, "catalogChangedAt"), [db], undefined);
+  const seenCatalog = useRef(catalogChangedAt);
+  useEffect(() => {
+    if (catalogChangedAt === seenCatalog.current) return;
+    seenCatalog.current = catalogChangedAt;
+    gridRef.current?.reload();
+  }, [catalogChangedAt]);
 
   // The open cart is kept per member in the till's database (survives reloads and user switches).
   useEffect(() => {

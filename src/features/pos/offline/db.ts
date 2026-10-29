@@ -10,7 +10,15 @@ import type { TenderLine } from "../payments";
 // the server), the open carts and held orders, and the outbox of sales waiting to sync.
 // Writes that belong together (a sale, its outbox row, the receipt counter) share one transaction.
 
-export type MetaKey = "pullCursor" | "lastPullAt" | "lastPushAt" | "persisted" | "migratedLocalStorage" | "claimedBy";
+export type MetaKey =
+  | "pullCursor"
+  | "lastPullAt"
+  | "lastPushAt"
+  | "persisted"
+  | "migratedLocalStorage"
+  | "claimedBy"
+  /** When a pull last changed catalog or stock rows (the sell screen reloads its grid). */
+  | "catalogChangedAt";
 
 export type MetaRow = { key: MetaKey; value: unknown };
 

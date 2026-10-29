@@ -1,4 +1,20 @@
-# Phase 4 — Offline-first POS (plan for approval)
+# Phase 4 — Offline-first POS
+
+Status: **Approved (2026-10-29) and implemented (2026-10-30).** Deviations from this plan:
+- Customers added offline sync with a direct insert (RLS already allows it; a phone already on file returns that
+  customer and queued sales are re-pointed). No `add_customer` RPC.
+- Every approval on the till is signed with the approver's key (PIN checked on the device, online too);
+  `request_discount_approval` stays for an online `approval_id`, which `complete_order` still accepts (24 h).
+- Open carts are not parked on sign-out or user switch: they stay with their member (Dexie `carts`) and come back
+  when that member unlocks the till. Phase 3 held carts are moved into the till's database once and stay local.
+- A member with a key unlocks the till with their PIN after every page load; one without a key yet sells unsigned,
+  as the signed-in user only. Sales always carry `acting_member_id`.
+- Wrong offline PINs are throttled on the till but not audited on the server (`pin.failed`) — out of scope.
+- The service worker activates at once: build assets are never purged by version and pages are network-first,
+  so a new worker can't strand an open till.
+- The managers' screen is `/sync` (sidebar "Sync", owners/managers); the stale-register banner is on the dashboard.
+- The sync engine also wakes when the head row's backoff ends (not only on the 30 s timer), and the product grid
+  reloads after a pull that changed catalog or stock.
 
 ## Context
 Phase 3 sells only while online: `/sell` is server-rendered, the catalog comes from RPCs, `complete_order` runs before the

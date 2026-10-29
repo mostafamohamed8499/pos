@@ -12,15 +12,18 @@ export async function pullAll(db: PosDb, transport: Pick<Transport, "pull">, reg
   const since = (await getMeta<string>(db, "pullCursor")) ?? "0";
   let upper: string | null = null;
   let after: Record<string, unknown> | null = null;
+  let changed = 0;
   for (let page = 0; page < 500; page++) {
     const res = await transport.pull(registerId, since, upper, after);
     if (!res.ok) return res;
     await applyPage(db, res.data);
+    changed += res.data.categories.length + res.data.products.length + res.data.variants.length + res.data.stock.length;
     upper = res.data.upper;
     after = res.data.after;
     if (!res.data.has_more) {
       await setMeta(db, "pullCursor", upper);
       await setMeta(db, "lastPullAt", new Date().toISOString());
+      if (changed) await setMeta(db, "catalogChangedAt", new Date().toISOString());
       return { ok: true, data: null };
     }
   }
