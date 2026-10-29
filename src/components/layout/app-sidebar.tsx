@@ -9,6 +9,8 @@ import {
   FolderTreeIcon,
   HomeIcon,
   PackageIcon,
+  SettingsIcon,
+  ShoppingCartIcon,
   TriangleAlertIcon,
   UploadIcon,
   type LucideIcon,
@@ -52,7 +54,13 @@ export function AppSidebar({
   }, [hasStoredPreference, setOpen]);
 
   const groups: Array<{ label: string; items: NavItem[] }> = [
-    { label: "", items: [{ href: "/", label: t("home"), icon: HomeIcon }] },
+    {
+      label: "",
+      items: [
+        { href: "/", label: t("home"), icon: HomeIcon },
+        { href: "/sell", label: t("sell"), icon: ShoppingCartIcon },
+      ],
+    },
     {
       label: t("catalog"),
       items: [
@@ -67,6 +75,10 @@ export function AppSidebar({
         { href: "/inventory", label: t("inventory"), icon: BoxesIcon },
         { href: "/inventory/low-stock", label: t("lowStock"), icon: TriangleAlertIcon },
       ],
+    },
+    {
+      label: t("settings"),
+      items: [{ href: "/settings/pos", label: t("posSettings"), icon: SettingsIcon, editorOnly: true }],
     },
   ];
 

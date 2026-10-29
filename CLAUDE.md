@@ -48,7 +48,7 @@ If `docker` isn't on PATH in a non-login shell, prefix commands with
 8. **Inventory is a ledger.** `inventory_movements` is the append-only source of truth. `inventory_levels` is a cache written only by the `apply_inventory_movement` trigger. Negative stock is allowed (never block a sale).
 9. **Never hard-delete sales data.** `prevent_delete` triggers protect orders, order_items, payments, returns, return_items, shifts, inventory_movements and audit_log. Use status fields (`voided`, `is_active`). Ledgers (`inventory_movements`, `audit_log`) also reject UPDATE.
 10. **Identity columns are immutable.** The `protect_identity_columns` trigger rejects any UPDATE that changes `org_id`, `store_id`, `user_id`, `member_id`, `created_by`, `opened_by`, `client_uuid`, `order_id`, `return_id` or `order_item_id`, for every role. Rows never move between tenants or branches.
-11. **Direct writes are deliberately narrow.** Members can't be inserted from the app until the invite flow ships (Phase 5). Cashiers can only insert `open` orders, and add lines or sale payments only to their own open orders. They can only close their own open shift, and never set opening or expected cash (`guard_shift_update`). Anything more goes through security-definer RPCs.
+11. **Direct writes are deliberately narrow.** Members can't be inserted from the app until the invite flow ships (Phase 5). **Orders, order lines and sale payments are written only by `complete_order`** (no direct insert policy for anyone; held carts live on the device). Cashiers can only close their own open shift, and never set opening or expected cash (`guard_shift_update`). Anything more goes through security-definer RPCs.
 12. **Audit:** `audit_row_change` trigger logs config tables fully and orders/payments on UPDATE.
 13. **Every manual stock change goes through `adjust_stock()`** (reasons `received`, `damaged`, `count`, `correction`). It locks the level row, so a count computes `counted − on_hand` safely, and it is idempotent on `client_uuid`. Never insert manual movements from app code.
 14. Authorization lives in the database (RLS + security-definer RPCs). UI checks only hide things. Server Actions re-check the session.
@@ -82,6 +82,7 @@ Policies use `col in (select private.user_org_ids(...))` so the set is computed 
 | `…0008_rls` | enable + force RLS, every policy, revoke `anon` |
 | `…0009_onboarding` | `handle_new_user` (profile on signup), `public.create_organization(...)` RPC |
 | `…0010_hardening` | identity-column immutability, narrower order/shift/payment/member policies, race-free onboarding, `private.can_write_order` |
+| `…0012_pos` | Phase 3: `stores.scale_barcode` (label format), `organizations.max_cashier_discount_bp`, `orders.receipt_seq` / `order_discount_amount` / `discount_approved_by`, `order_items.order_discount_share` / `price_source` / `scale_barcode`, `register_counters`, `member_pins` (hash never readable), `discount_approvals`; RPCs `complete_order`, `open_shift`, `pos_variants`, `pos_find_code`, `pos_approvers`, `request_discount_approval`, `set_my_pin`; pricing in `private.price_order` |
 | `…0011_catalog_inventory` | Phase 2: `products.search_text` (Arabic-normalised, trigram), `products.image_path`, `product_variants.low_stock_threshold`, `org_barcode_counters` + EAN-13 auto-barcodes, `inventory_movements.reason_code` + `seq`, RPCs `adjust_stock`, `variant_movements`, `search_products`, `search_inventory`, `save_product`, `import_products`, `catalog_conflicts`, `reorder_categories`, storage bucket `product-images` |
 
 Notes:
@@ -90,6 +91,11 @@ Notes:
 - **Barcodes:** a variant saved without a barcode gets an internal EAN-13 `29` + 10-digit per-org sequence + check digit (`assign_variant_barcode`). Prefixes `20`–`28` are reserved for scale-printed labels (Phase 3). User barcodes are kept; 13-digit numeric ones must have a valid check digit.
 - **Unit ↔ weight is fixed** once a variant has stock history (`private.assert_sell_by_unchanged`, used by `save_product` and `import_products`): 12 pieces must never turn into 12 g. Add a new variant instead.
 - **Low stock:** `product_variants.low_stock_threshold` (pieces or grams), one value per variant applied in every branch. Status: `on_hand <= 0` → out, `<= threshold` → low.
+- **Sales (`complete_order(p_order jsonb)`):** one self-contained JSON payload (Phase 4 queues it unchanged). Idempotent on `client_uuid` (advisory lock + lookup; a retry returns the first result with `replayed: true`, consumes no receipt number and needs no new approval). Prices, names and costs come from the catalog; a device `unit_price` that differs → `price_changed`, and `expected_total` must equal the server total. Errors carry a `hint` key mapped to `pos.errors.*`. Stock rows are locked in variant order (no deadlocks). Timing: `supabase/scripts/perf-complete-order.sql`, retry race: `supabase/scripts/concurrency-complete-order.sh`.
+- **Pricing:** line discount (percent in basis points, or piasters), then the order discount on Σ nets, split across lines by largest remainder (ties → earlier line) and stored as `order_discount_share`; tax per line (included or added). `private.price_order` and `src/lib/pricing.ts` must stay identical: both test files share the same vectors.
+- **Receipt numbers:** `{STORE}-{REGISTER}-{seq:6}` from a per-register counter (`register_counters`), assigned by `complete_order`. A payload may carry `receipt_seq` (Phase 4 devices); the counter then jumps to the highest seq.
+- **Scale labels:** EAN-13 `{prefix}{PLU}{value}{check}` per store (`prefixes` 2–28 but never 29, `plu_length` 4–6, `value` = grams or piasters, 4–6 value digits). Parsed by `private.parse_scale_barcode` and `src/lib/scale-barcode.ts` (keep identical). An exact barcode/SKU match always wins over label parsing. Price labels charge the printed price; grams are derived (`round(price × 1000 / ppk)`), so a stale label price can't be detected.
+- **Discount approvals:** a cashier whose discounts exceed `max_cashier_discount_bp` of the subtotal needs a one-time approval (`request_discount_approval`: approver = active owner/manager with branch access + bcrypt PIN; 5 wrong PINs lock it 15 min; approval is bound to the cart's `client_uuid`, the requester, an amount, and expires in 10 min).
 - Never edit an applied migration. Add a new timestamped file, run `pnpm db:reset && pnpm test:db && pnpm db:types`.
 
 ## Onboarding flow
@@ -107,6 +113,7 @@ src/
   app/                 routes only (thin): (auth)/login, (auth)/signup, auth/callback,
                        (onboarding)/onboarding, (app)/ (guarded shell), manifest.ts, icons/
   features/<area>/     vertical slices: actions.ts (Server Actions), schemas.ts (zod), components/
+                       pos/ (sell screen: cart reducer, payments, scanner, api, receipt/, components/),
                        catalog/ (categories, products, variant-rules.ts shared with import),
                        inventory/ (adjust, history), import-export/ (columns, parse, validate, export),
                        app-shell/ (store switcher)
@@ -114,7 +121,8 @@ src/
   components/layout/   app shell pieces (sidebar, store switcher, locale switcher, centered card)
   components/data/     list building blocks: URL-param filters, debounced search, pagination, stock badge
   lib/                 auth.ts (DAL), supabase/{server,client,proxy}.ts, money.ts, weight.ts, quantity.ts,
-                       barcode.ts, numbers.ts, format.ts, search-normalize.ts, form-state.ts, action-result.ts
+                       barcode.ts, numbers.ts, format.ts, search-normalize.ts, form-state.ts, action-result.ts,
+                       pricing.ts, scale-barcode.ts, phone.ts
   i18n/                config, request config, setLocale action, next-intl type augmentation
   messages/            ar.json (source of truth for keys), en.json
   types/database.ts    generated, do not edit
@@ -132,12 +140,13 @@ docs/phase1-plan.md    approved Phase 1 plan
 - **Text:** every user-facing string goes in both `messages/ar.json` and `messages/en.json`. Keys are type-checked against `ar.json`. Server Actions return translation **keys**, not text.
 - **Names:** catalog entities have `name_ar` (required) and `name_en` (optional).
 - **Data access:** server code uses `createClient()` from `@/lib/supabase/server` (user session, RLS applies). There is no service-role client in the app yet. Add one only for platform jobs, server-only, never imported by client code.
-- **Mutations** that touch several tables go through one RPC (atomic), like `create_organization`, `save_product`, `import_products`. Phase 3's `complete_order` will follow the same pattern.
+- **Mutations** that touch several tables go through one RPC (atomic), like `create_organization`, `save_product`, `import_products`, `complete_order`.
 - **Server Actions** return `ActionResult` (`src/lib/action-result.ts`): `{ ok: true, data }` or `{ ok: false, error, fieldErrors }`, with translation keys. They re-validate everything the browser validated and call `requireEditor()` for writes.
 - **Lists** keep filters in the URL (`?q=&category=&stock=&status=&page=`) via `useUrlParams`, and render on the server through `search_products` / `search_inventory` (50 per page).
 - **Search performance:** search functions are plpgsql so the pattern is computed once. SQL helpers with `set search_path` are never inlined, so don't call them per row in hot queries. Build per-row JSON only for the returned page. Target < 100 ms at 10,000 variants; check with `supabase/scripts/perf-search.sql`.
 - **Arabic search:** `private.normalize_search()` (SQL) and `normalizeSearch()` (`src/lib/search-normalize.ts`) must stay identical.
 - **Import/export:** one column list (`src/features/import-export/columns.ts`) drives the template, the parser and the export, so export → edit → import round-trips. Files are parsed in the browser. The server re-validates (`validateRows`) and checks the DB, and commit is all-or-nothing and refused while any row has an error. Existing variants are matched by SKU, else by barcode. The `stock` column only applies to new variants (negative values are accepted on update rows, since exports contain them). `active` is per variant and never archives a whole product. CSV exports escape formula-like cells (`CSV_FORMULA`) but leave negative numbers plain. The products export includes costs, so it is owners/managers only.
+- **Sell screen** (`/sell`, route group `(pos)`, no sidebar): rendered in the browser only (`sell-screen-loader`), because the cart and held orders live in localStorage per register (`features/pos/parked.ts`). The register is a device cookie (`pos_register`, set on `/sell/setup`). Catalog reads and `complete_order` are called from the browser client (`features/pos/api.ts`); Server Actions run one at a time, too slow for scanning. The scanner is a keyboard wedge detected by key timing (`features/pos/scanner.ts`). Receipts are built from the saved order (`receipt-data.ts`, printer-independent) and printed through `ReceiptPrinter` (browser print to an 80 mm named page today; ESC/POS + drawer kick later).
 - **Images:** public bucket `product-images`, path `{org_id}/{product_id}/{uuid}.webp`, resized to 800 px WebP in the browser, uploaded with the user's session. New products get a client-chosen id so the image can be uploaded before the first save.
 - **shadcn edits:** `dialog`, `sheet` and `sidebar` were adjusted so their screen-reader labels are translated. Keep that when re-adding components.
 - **Tests:** every migration that adds a table or policy ships pgTAP coverage: cross-tenant isolation, roles, and in-org tampering (`07_tampering`). Run `pnpm test:db`. Check that a new test fails before the fix.
@@ -151,14 +160,14 @@ docs/phase1-plan.md    approved Phase 1 plan
 
 ## Local dev accounts (seed, local only)
 
-The password for all of them is in `supabase/seed.sql`. `owner@demo.test` (owner, "محمصة النخبة"),
+The password for all of them is in `supabase/seed.sql`. `owner@demo.test` (owner, "محمصة النخبة", discount approval PIN `2580`),
 `cashier@demo.test` (cashier, Maadi branch), `owner-b@demo.test` (second org), `admin@demo.test` (super admin).
 
 ## Roadmap
 
 - **Phase 1 (done):** scaffold, full schema, RLS + tests, auth + onboarding + trial, seed, this file.
 - **Phase 2 (done):** categories, products + variants + images, per-branch inventory with adjustments/history/low stock, Excel/CSV import + export, search at 10k+ variants. Plan: `docs/phase2-plan.md`.
-- **Phase 3:** POS sell screen: barcode search, cart, weight items (incl. scale-printed barcodes via `scale_plu`), discounts, payments, receipt printing (ESC/POS 80mm). `complete_order` RPC writes order + lines + payments + sale movements atomically.
+- **Phase 3 (in review):** POS sell screen: register setup, basic shift open, barcode/scale-label scanning, cart with weight items, line + order discounts with manager-PIN approval, held orders, customers, split payments, 80 mm receipts (browser print; ESC/POS + drawer kick later), keyboard shortcuts. `complete_order` writes order + lines + payments + sale movements atomically. Plan: `docs/phase3-plan.md`.
 - **Phase 4:** offline-first (IndexedDB/Dexie) + sync using `client_uuid`s.
 - **Phase 5:** shifts, returns, permissions/approvals (incl. member invitations).
 - **Phase 6:** reports & dashboard.

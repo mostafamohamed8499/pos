@@ -1,0 +1,136 @@
+import { priceOrder, weightGross, type Discount, type PricedOrder } from "@/lib/pricing";
+import type { PosCustomer, PosVariant } from "../types";
+
+// The cart is pure state: every change goes through this reducer, so it can be unit-tested,
+// parked in localStorage and resumed. Money in piasters, quantity in pieces or grams.
+
+export type CartLine = {
+  key: string;
+  variant: PosVariant;
+  /** Pieces, or grams for weight items. */
+  quantity: number;
+  discount: Discount | null;
+  /** Set for scale-printed labels: the quantity comes from the label and can't be edited. */
+  scale: { barcode: string; price: number | null } | null;
+};
+
+export type Cart = {
+  /** Idempotency key of the sale. Kept across retries and parking; replaced after a sale. */
+  clientUuid: string;
+  lines: CartLine[];
+  orderDiscount: Discount | null;
+  customer: PosCustomer | null;
+  note: string;
+  /** Manager approval for this cart's discounts; cleared whenever discounts or lines change. */
+  approvalId: string | null;
+  startedAt: string;
+};
+
+export type CartAction =
+  | { type: "add"; variant: PosVariant; quantity: number; key: string; scale?: CartLine["scale"] }
+  | { type: "setQuantity"; key: string; quantity: number }
+  | { type: "setLineDiscount"; key: string; discount: Discount | null }
+  | { type: "remove"; key: string }
+  | { type: "setOrderDiscount"; discount: Discount | null }
+  | { type: "setCustomer"; customer: PosCustomer | null }
+  | { type: "setNote"; note: string }
+  | { type: "setApproval"; approvalId: string | null }
+  | { type: "updatePrices"; variants: PosVariant[] }
+  | { type: "load"; cart: Cart }
+  | { type: "clear"; clientUuid: string; startedAt: string };
+
+export function emptyCart(clientUuid: string, startedAt: string): Cart {
+  return { clientUuid, lines: [], orderDiscount: null, customer: null, note: "", approvalId: null, startedAt };
+}
+
+/** Price of a line before discounts. */
+export function lineGross(line: CartLine): number {
+  if (line.scale?.price != null) return line.scale.price;
+  return line.variant.sellBy === "unit"
+    ? line.quantity * line.variant.unitPrice
+    : weightGross(line.quantity, line.variant.unitPrice);
+}
+
+export function priceCart(cart: Cart, pricesIncludeTax: boolean): PricedOrder {
+  return priceOrder(
+    cart.lines.map((l) => ({ gross: lineGross(l), taxRateBp: l.variant.taxRateBp, discount: l.discount })),
+    cart.orderDiscount,
+    pricesIncludeTax,
+  );
+}
+
+const MAX_PIECES = 100_000;
+const MAX_GRAMS = 1_000_000;
+
+function validQuantity(line: Pick<CartLine, "variant">, quantity: number) {
+  const max = line.variant.sellBy === "unit" ? MAX_PIECES : MAX_GRAMS;
+  return Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= max;
+}
+
+export function cartReducer(cart: Cart, action: CartAction): Cart {
+  switch (action.type) {
+    case "add": {
+      if (!validQuantity({ variant: action.variant }, action.quantity)) return cart;
+      // Tapping a unit item again adds a piece to its plain line instead of a new line.
+      if (action.variant.sellBy === "unit" && !action.scale) {
+        const existing = cart.lines.find((l) => l.variant.variantId === action.variant.variantId && !l.scale);
+        if (existing && validQuantity(existing, existing.quantity + action.quantity)) {
+          return {
+            ...cart,
+            approvalId: null,
+            lines: cart.lines.map((l) =>
+              l === existing ? { ...l, variant: action.variant, quantity: l.quantity + action.quantity } : l,
+            ),
+          };
+        }
+      }
+      const line: CartLine = {
+        key: action.key,
+        variant: action.variant,
+        quantity: action.quantity,
+        discount: null,
+        scale: action.scale ?? null,
+      };
+      return { ...cart, approvalId: null, lines: [...cart.lines, line] };
+    }
+    case "setQuantity":
+      return {
+        ...cart,
+        approvalId: null,
+        lines: cart.lines.map((l) =>
+          l.key === action.key && !l.scale && validQuantity(l, action.quantity) ? { ...l, quantity: action.quantity } : l,
+        ),
+      };
+    case "setLineDiscount":
+      return {
+        ...cart,
+        approvalId: null,
+        lines: cart.lines.map((l) => (l.key === action.key ? { ...l, discount: action.discount } : l)),
+      };
+    case "remove":
+      return { ...cart, approvalId: null, lines: cart.lines.filter((l) => l.key !== action.key) };
+    case "setOrderDiscount":
+      return { ...cart, approvalId: null, orderDiscount: action.discount };
+    case "setCustomer":
+      return { ...cart, customer: action.customer };
+    case "setNote":
+      return { ...cart, note: action.note.slice(0, 500) };
+    case "setApproval":
+      return { ...cart, approvalId: action.approvalId };
+    case "updatePrices": {
+      const byId = new Map(action.variants.map((v) => [v.variantId, v]));
+      return {
+        ...cart,
+        approvalId: null,
+        lines: cart.lines.map((l) => {
+          const v = byId.get(l.variant.variantId);
+          return v ? { ...l, variant: v } : l;
+        }),
+      };
+    }
+    case "load":
+      return action.cart;
+    case "clear":
+      return emptyCart(action.clientUuid, action.startedAt);
+  }
+}

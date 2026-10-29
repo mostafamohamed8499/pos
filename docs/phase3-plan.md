@@ -1,5 +1,12 @@
 # Phase 3 — POS sell screen (plan for approval)
 
+Status: **Approved (2026-10-27) and implemented (2026-10-29).** Deviations from this draft:
+- Price-embedded scale labels: the "stale label" check was dropped. Grams are derived from the printed price, so the
+  printed price always matches its own grams within half a gram; a stale price can't be detected. The printed price is charged.
+- `open_shift`, `pos_find_code` etc. as planned; the sell screen renders in the browser only (cart/held orders in localStorage).
+- Receipt printing uses a CSS named page (`@page receipt`) without a fixed `size`, so the printer driver's roll width applies.
+- `complete_order` payload checks are null-safe (a missing `lines`/`expected_total` used to slip through; caught by tests).
+
 ## Context
 Phases 1–2 shipped the schema, RLS, catalog and inventory. Shops still can't sell. Phase 3 adds the cashier
 flow: pick a register, open a shift, build a cart (unit + weight + scale labels), take split payments,
