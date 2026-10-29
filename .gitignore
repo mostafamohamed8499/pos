@@ -46,3 +46,6 @@ supabase/.temp/
 # Playwright
 /test-results/
 /playwright-report/
+
+# graphify knowledge graph (local, rebuilt by the post-commit hook)
+graphify-out/

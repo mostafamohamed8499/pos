@@ -576,16 +576,19 @@ select is((select count(*) from public.member_pins), 0::bigint, 'cashier sees no
 select tests.logout();
 select tests.login_as('44444444-4444-4444-4444-444444444444');
 select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '1234', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin', '1234 is too weak');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '7777', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin', '7777 is too weak');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '12a4', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin', 'digits only');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '4826', tests.test_secret(), tests.test_wrapped()) $$), 'ok', 'manager sets a PIN');
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '777777', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin', '777777 is too weak');
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '345678', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin', '345678 is too weak');
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '12a456', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin', 'digits only');
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '4826', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin', 'a 4-digit PIN is refused (6 digits for everyone)');
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '48261', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin', 'so is a 5-digit one');
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '482613', tests.test_secret(), tests.test_wrapped()) $$), 'ok', 'manager sets a PIN');
 select throws_ok($$ select pin_hash from public.member_pins $$, '42501', null, 'not even their own hash');
 select results_eq($$ select member_id, failed_attempts, locked_until from public.member_pins $$,
   $$ values ('a0000000-0000-0000-0000-0000000000a4'::uuid, 0, null::timestamptz) $$,
   'manager sees only their own PIN status; setting it clears the lock');
 select tests.logout();
 select tests.login_as('22222222-2222-2222-2222-222222222222');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '4826', tests.test_secret(), tests.test_wrapped()) $$), 'not_allowed',
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '482613', tests.test_secret(), tests.test_wrapped()) $$), 'not_allowed',
   'owner B cannot set a PIN in org A');
 select is(tests.hint_of($$ select public.pos_approvers('a1000000-0000-0000-0000-000000000001') $$), 'not_allowed',
   'owner B cannot list org A approvers');

@@ -27,6 +27,8 @@ export type AppContext = {
   /** Active branch from the active_store cookie, falling back to the first one. */
   store: StoreSummary | null;
   subscription: { status: SubscriptionStatus; trialEndsAt: string | null } | null;
+  /** The member's PIN predates the 6-digit rule (pin_length null): /change-pin before anything else. */
+  pinChangeRequired: boolean;
 };
 
 /** Like requireAppContext, but sends cashiers away from edit-only pages. */
@@ -73,7 +75,7 @@ export const requireAppContext = cache(async (): Promise<AppContext> => {
   const membership = memberships.find((m) => m.org.id === preferredOrgId) ?? memberships[0];
 
   const supabase = await createClient();
-  const [profileRes, storesRes, subscriptionRes] = await Promise.all([
+  const [profileRes, storesRes, subscriptionRes, pinRes] = await Promise.all([
     supabase.from("profiles").select("full_name").eq("id", sessionUser.id).maybeSingle(),
     supabase
       .from("stores")
@@ -86,6 +88,8 @@ export const requireAppContext = cache(async (): Promise<AppContext> => {
       .select("status, trial_ends_at")
       .eq("org_id", membership.org.id)
       .maybeSingle(),
+    // RLS: only the member's own PIN row is visible.
+    supabase.from("member_pins").select("pin_length").eq("org_id", membership.org.id).maybeSingle(),
   ]);
   if (storesRes.error) throw storesRes.error;
 
@@ -103,5 +107,13 @@ export const requireAppContext = cache(async (): Promise<AppContext> => {
     subscription: subscriptionRes.data
       ? { status: subscriptionRes.data.status, trialEndsAt: subscriptionRes.data.trial_ends_at }
       : null,
+    pinChangeRequired: !!pinRes.data && pinRes.data.pin_length !== 6,
   };
 });
+
+/** For the guarded app and the till: a member with an old (pre-6-digit) PIN changes it first. */
+export async function requireAppContextWithPin(): Promise<AppContext> {
+  const ctx = await requireAppContext();
+  if (ctx.pinChangeRequired) redirect("/change-pin");
+  return ctx;
+}

@@ -183,14 +183,14 @@ isOneToOne: false
                   ]
                 },"member_pins": {
                   Row: {
-                    "created_at": string,"failed_attempts": number,"locked_until": string | null,"member_id": string,"org_id": string,"pin_hash": string,"updated_at": string
+                    "created_at": string,"failed_attempts": number,"locked_until": string | null,"member_id": string,"org_id": string,"pin_hash": string,"pin_length": number | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"failed_attempts"?: number,"locked_until"?: string | null,"member_id": string,"org_id": string,"pin_hash": string,"updated_at"?: string
+                    "created_at"?: string,"failed_attempts"?: number,"locked_until"?: string | null,"member_id": string,"org_id": string,"pin_hash": string,"pin_length"?: number | null,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"failed_attempts"?: number,"locked_until"?: string | null,"member_id"?: string,"org_id"?: string,"pin_hash"?: string,"updated_at"?: string
+                    "created_at"?: string,"failed_attempts"?: number,"locked_until"?: string | null,"member_id"?: string,"org_id"?: string,"pin_hash"?: string,"pin_length"?: number | null,"updated_at"?: string
                   }
                   Relationships: [
                     {

@@ -136,11 +136,11 @@ grant execute on all functions in schema tests to authenticated, anon;
 select is(tests.sign('sale|c1|r1|m1|1200'), '53f99f23fd096d99e830bb893af288dc208cb6f81d7918d8e24a8ff470225e62',
   'HMAC vector shared with the browser code');
 select tests.login_as('33333333-3333-3333-3333-333333333333');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '4826', 'bm90LTMyLWJ5dGVz', tests.test_wrapped()) $$),
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '482613', 'bm90LTMyLWJ5dGVz', tests.test_wrapped()) $$),
   'invalid_payload', 'a key that is not 32 bytes is refused');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '4826', tests.test_secret(), '{"salt":"x"}') $$),
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '482613', tests.test_secret(), '{"salt":"x"}') $$),
   'invalid_payload', 'a malformed wrapped key is refused');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '4826', tests.test_secret(), tests.test_wrapped()) $$),
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '482613', tests.test_secret(), tests.test_wrapped()) $$),
   'ok', 'a cashier sets a PIN with an offline key');
 select is(public.my_offline_key_status('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), '{"has_pin": true, "has_key": true}'::jsonb,
   'the cashier now has a PIN and a key');
@@ -150,13 +150,17 @@ select tests.logout();
 select tests.login_as('11111111-1111-1111-1111-111111111111');
 select is(public.my_offline_key_status('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), '{"has_pin": true, "has_key": false}'::jsonb,
   'a pre-Phase-4 PIN has no offline key yet');
-select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '2580', tests.test_secret(), tests.test_wrapped());
+select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '258046', tests.test_secret(), tests.test_wrapped());
 select tests.logout();
 select tests.login_as('44444444-4444-4444-4444-444444444444');
-select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '1357', tests.test_secret(), tests.test_wrapped());
+select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '135792', tests.test_secret(), tests.test_wrapped());
 create temp table old_mgr_key as select tests.key_of('a0000000-0000-0000-0000-0000000000a4') as id;
-select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '1357', tests.test_secret(), tests.test_wrapped());
+select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '135792', tests.test_secret(), tests.test_wrapped());
+select results_eq($$ select pin_length from public.member_pins $$, $$ values (6::smallint) $$,
+  'a manager reads their own pin_length: 6 once set');
 select tests.logout();
+select is((select pin_length from public.member_pins where member_id = 'b0000000-0000-0000-0000-0000000000b2'), null,
+  'a PIN set before the 6-digit rule has no length: the member must change it');
 select is((select count(*) from private.member_keys where member_id = 'a0000000-0000-0000-0000-0000000000a4' and revoked_at is null),
   1::bigint, 'setting a PIN again revokes the previous keys (till enrollments too)');
 

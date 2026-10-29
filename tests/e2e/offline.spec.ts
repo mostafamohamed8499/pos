@@ -238,3 +238,27 @@ test("sign-out is refused while sales are unsynced, and allowed once they are se
   await page.waitForURL("**/login");
   await context.close();
 });
+
+test("a PIN from before the 6-digit rule must be changed at the next sign-in", async ({ browser }) => {
+  sql("update member_pins set pin_length = null where member_id = 'd2000000-0000-4000-8000-000000000002'");
+  const context = await newDevice(browser);
+  const page = await context.newPage();
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(CASHIER.email);
+  await page.getByLabel("Password").fill("Demo-1234");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL("**/change-pin");
+  // Neither the app nor the till opens before the PIN is changed.
+  await page.goto("/sell");
+  await page.waitForURL("**/change-pin");
+
+  await page.getByLabel("New PIN (6 digits)").fill("1470");
+  await page.getByLabel("Repeat it").fill("1470");
+  await expect(page.getByRole("button", { name: "Save PIN" })).toBeDisabled();
+  await page.getByLabel("New PIN (6 digits)").fill(CASHIER.pin);
+  await page.getByLabel("Repeat it").fill(CASHIER.pin);
+  await page.getByRole("button", { name: "Save PIN" }).click();
+  await page.waitForURL((u) => u.pathname === "/");
+  expect(sql("select pin_length from member_pins where member_id = 'd2000000-0000-4000-8000-000000000002'")).toBe("6");
+  await context.close();
+});

@@ -208,7 +208,7 @@ export function PosSettingsForm({
                 aria-invalid={!!errors.pin}
               />
             </div>
-            <Button type="submit" disabled={pending || pin.length < 4}>
+            <Button type="submit" disabled={pending || pin.length !== 6}>
               {hasPin ? t("changePin") : t("setPin")}
             </Button>
             {errors.pin && <p className="w-full text-sm text-destructive">{t("errors.weakPin")}</p>}
