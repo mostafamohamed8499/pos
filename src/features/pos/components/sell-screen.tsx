@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { ShoppingCartIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -21,13 +20,19 @@ import type { Locale } from "@/i18n/config";
 import { formatEgp } from "@/lib/money";
 import { gramsForPrice, needsApproval } from "@/lib/pricing";
 import { DEFAULT_SCALE_FORMAT, isValidScaleFormat, parseScaleBarcode } from "@/lib/scale-barcode";
-import { approveHeldOrder, completeOrder, findCode, requestApproval, loadOrderForReceipt, refreshVariants, salePayload, SaleError } from "../api";
-import { cartReducer, emptyCart, priceCart, type CartOwner } from "../cart/cart-reducer";
-import { errorKey } from "../format";
-import { browserStorage, createTillStore, loadAutoPrint, saveAutoPrint, type ParkedCart } from "../parked";
+import { PAGE_SIZE } from "../api";
+import { cartReducer, emptyCart, priceCart, type Cart, type CartOwner } from "../cart/cart-reducer";
+import { findCode, searchVariants } from "../offline/catalog";
+import type { HeldRow, SaleRow } from "../offline/db";
+import { useLive } from "../offline/hooks";
+import { verifyPin } from "../offline/identity";
+import { proofMessage, sign } from "../offline/keys";
+import { queueHeldUpdate, queueHold, queueSale } from "../offline/outbox";
+import { useTill } from "../offline/till-context";
+import { loadAutoPrint, saveAutoPrint, type ParkedCart } from "../parked";
 import type { TenderLine } from "../payments";
 import { useBrowserPrinter } from "../receipt/printer";
-import { receiptFromOrder, type ReceiptData } from "../receipt/receipt-data";
+import { receiptFromSale, type ReceiptData } from "../receipt/receipt-data";
 import { useBarcodeScanner } from "../scanner";
 import type { PosContext, PosVariant } from "../types";
 import { ApprovalDialog } from "./approval-dialog";
@@ -39,6 +44,7 @@ import { OrderDiscountDialog } from "./order-discount-dialog";
 import { PaymentDialog } from "./payment-dialog";
 import { ProductGrid, type ProductGridHandle } from "./product-grid";
 import { ReceiptDialog } from "./receipt-dialog";
+import { SyncSheet } from "./sync-status";
 import { PosTopBar, ShortcutsHelp } from "./top-bar";
 import { WeightDialog } from "./weight-dialog";
 
@@ -56,40 +62,46 @@ type Dialog =
   | "help"
   | "confirmNew"
   | "takeover"
+  | "sync"
   | "cart";
 
 const newCart = (owner: CartOwner) => emptyCart(crypto.randomUUID(), new Date().toISOString(), owner);
 
-function parseDetail(detail: string | null): { order_id?: string } | null {
-  try {
-    return detail ? (JSON.parse(detail) as { order_id?: string }) : null;
-  } catch {
-    return null;
-  }
-}
+const toParked = (h: HeldRow): ParkedCart => ({ ...h.cart, parkedAt: h.parkedAt });
 
 function isEditable(el: Element | null) {
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement | null)?.isContentEditable;
 }
 
+/** Loads the selling member's open cart from the till's database, then shows the sell screen. */
 export function SellScreen({ pos }: { pos: PosContext }) {
+  const { db } = useTill();
+  const [initial, setInitial] = useState<Cart | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void db.carts.get(pos.user.memberId).then((row) => live && setInitial(row?.cart ?? null));
+    return () => {
+      live = false;
+    };
+  }, [db, pos.user.memberId]);
+  if (initial === undefined) return <div className="flex h-dvh items-center justify-center" aria-busy />;
+  return <SellScreenInner pos={pos} initialCart={initial} />;
+}
+
+function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: Cart | null }) {
   const t = useTranslations("pos");
   const tErrors = useTranslations("pos.errors");
   const locale = useLocale() as Locale;
-  const router = useRouter();
-  const registerId = pos.register.id;
+  const till = useTill();
+  const { db, engine, config, members, sessionMemberId } = till;
   const scaleFormat = isValidScaleFormat(pos.store.scaleFormat) ? pos.store.scaleFormat : DEFAULT_SCALE_FORMAT;
 
-  const me = pos.user;
-  const till = useMemo(() => createTillStore(browserStorage(), registerId), [registerId]);
-  // Rendered in the browser only (see sell-screen-loader), so device storage can seed state directly.
-  // The open cart is the signed-in user's own; carts other users left open here are parked under them.
-  const [parked, setParked] = useState<ParkedCart[]>(() => till.parkOtherUsersCarts(me.id, new Date().toISOString()));
-  const [cart, dispatch] = useReducer(cartReducer, me, (owner) => {
-    const open = till.loadCart(owner.id);
-    // A cart that is also held (e.g. sign-out raced the save) is resumed from the held list instead.
-    return open && !parked.some((p) => p.clientUuid === open.clientUuid) ? open : newCart(owner);
-  });
+  const me: CartOwner = { id: pos.user.id, memberId: pos.user.memberId, name: pos.user.name };
+  const heldRows = useLive(() => db.held.where("status").equals("held").toArray(), [db], [] as HeldRow[]);
+  const parked = useMemo(() => heldRows.map(toParked).sort((a, b) => (a.parkedAt < b.parkedAt ? 1 : -1)), [heldRows]);
+  const [cart, dispatch] = useReducer(cartReducer, me, (owner) =>
+    initialCart && initialCart.owner.memberId === owner.memberId ? initialCart : newCart(owner),
+  );
   const [takingOver, setTakingOver] = useState<ParkedCart | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -105,11 +117,17 @@ export function SellScreen({ pos }: { pos: PosContext }) {
   const priced = useMemo(() => priceCart(cart, pos.pricesIncludeTax), [cart, pos.pricesIncludeTax]);
   const isCashier = pos.role === "cashier";
   const approvalNeeded =
-    isCashier && !cart.approvalId && needsApproval(priced.discountTotal, priced.subtotal, pos.maxCashierDiscountBp);
+    isCashier &&
+    (!cart.approval || cart.approval.amount < priced.discountTotal) &&
+    needsApproval(priced.discountTotal, priced.subtotal, pos.maxCashierDiscountBp);
+  const approvers = members.filter((m) => (m.role === "owner" || m.role === "manager") && m.wrapped);
+  const actor = { memberId: me.memberId, userId: me.id, name: me.name };
 
+  // The open cart is kept per member in the till's database (survives reloads and user switches).
   useEffect(() => {
-    till.saveCart(cart);
-  }, [till, cart]);
+    if (cart.lines.length || cart.customer || cart.note) void db.carts.put({ memberId: cart.owner.memberId, cart });
+    else void db.carts.delete(cart.owner.memberId);
+  }, [db, cart]);
 
   const close = useCallback(() => setDialog(null), []);
 
@@ -139,9 +157,9 @@ export function SellScreen({ pos }: { pos: PosContext }) {
     async (code: string): Promise<boolean> => {
       let match;
       try {
-        match = await findCode(pos.store.id, code);
+        match = await findCode(db, code, scaleFormat);
       } catch {
-        toast.error(tErrors("network"));
+        toast.error(tErrors("unexpected"));
         return false;
       }
       if (!match) return false;
@@ -164,7 +182,7 @@ export function SellScreen({ pos }: { pos: PosContext }) {
       }
       return true;
     },
-    [pos.store.id, addLine, pick, tErrors],
+    [db, scaleFormat, addLine, pick, tErrors],
   );
 
   // While a dialog that takes typed input is open, a scan is swallowed (and removed from the
@@ -199,45 +217,52 @@ export function SellScreen({ pos }: { pos: PosContext }) {
   // ---------------------------------------------------------------------------
   // Order actions
   // ---------------------------------------------------------------------------
-  function updateParked(next: ParkedCart[]) {
-    setParked(next);
-    till.saveParked(next);
-  }
-
-  /** Parks the open cart under its owner. Returns false when there was nothing to park. */
-  function park(silent = false) {
+  /** Holds the open cart under its owner (synced to the register's held list). */
+  async function park(silent = false) {
     if (cart.lines.length === 0) return false;
-    updateParked([{ ...cart, parkedAt: new Date().toISOString() }, ...parked.filter((c) => c.clientUuid !== cart.clientUuid)]);
-    // Written now, not in the effect: sign-out navigates away right after parking.
-    const fresh = newCart(me);
-    till.saveCart(fresh);
-    dispatch({ type: "load", cart: fresh });
+    try {
+      await queueHold(db, cart, config, actor, sessionMemberId);
+    } catch {
+      toast.error(tErrors("storage_failed"));
+      return false;
+    }
+    engine.kick();
+    dispatch({ type: "load", cart: newCart(me) });
     setSelectedKey(null);
     if (!silent) toast.success(t("parkedToast"));
     return true;
   }
 
-  /** Resumes a held order. Another user's needs a manager PIN first (see approve_held_order). */
-  function resume(c: ParkedCart, approved = false) {
-    if (c.owner.id !== me.id && !approved) {
+  /** Resumes a held order. Another member's needs an owner/manager approval first (takeover). */
+  async function resume(c: ParkedCart, approval: { approverMemberId: string; keyId: string; proof: string } | null = null) {
+    if (c.owner.memberId !== me.memberId && !approval) {
       setTakingOver(c);
       setDialog("takeover");
       return;
     }
-    let next = parked.filter((p) => p.clientUuid !== c.clientUuid);
-    if (cart.lines.length > 0) next = [{ ...cart, parkedAt: new Date().toISOString() }, ...next];
-    updateParked(next);
-    const { parkedAt: _parkedAt, ...held } = c;
+    const held = heldRows.find((h) => h.cartUuid === c.clientUuid);
+    if (!held) return;
+    try {
+      if (cart.lines.length > 0) await queueHold(db, cart, config, actor, sessionMemberId);
+      await queueHeldUpdate(db, held, "resume", config, actor, sessionMemberId, approval);
+    } catch {
+      toast.error(tErrors("storage_failed"));
+      return;
+    }
+    engine.kick();
+    const { parkedAt: _parkedAt, ...resumed } = c;
     void _parkedAt;
-    dispatch({ type: "load", cart: { ...held, owner: me, approvalId: null } });
+    dispatch({ type: "load", cart: { ...resumed, owner: me, approval: null } });
     setSelectedKey(c.lines.at(-1)?.key ?? null);
     close();
   }
 
-  /** Only the cashier who parked an order can discard it. */
-  function discardParked(c: ParkedCart) {
-    if (c.owner.id !== me.id) return;
-    updateParked(parked.filter((p) => p.clientUuid !== c.clientUuid));
+  /** Only the member who held an order can discard it. */
+  async function discardParked(c: ParkedCart) {
+    const held = heldRows.find((h) => h.cartUuid === c.clientUuid);
+    if (!held || c.owner.memberId !== me.memberId) return;
+    await queueHeldUpdate(db, held, "discard", config, actor, sessionMemberId, null);
+    engine.kick();
   }
 
   function newOrder(confirmed = false) {
@@ -251,7 +276,7 @@ export function SellScreen({ pos }: { pos: PosContext }) {
   function pay() {
     if (cart.lines.length === 0 || submitting) return;
     // Never sell a cart that belongs to someone else (it can only get here by resuming with approval).
-    if (cart.owner.id !== me.id) return;
+    if (cart.owner.memberId !== me.memberId) return;
     if (approvalNeeded) {
       setAfterApproval(true);
       setDialog("approval");
@@ -260,10 +285,9 @@ export function SellScreen({ pos }: { pos: PosContext }) {
     setDialog("payment");
   }
 
-  async function showReceipt(orderId: string, changeDue: number, afterSale: boolean) {
-    const order = await loadOrderForReceipt(orderId);
-    const data = receiptFromOrder(
-      order,
+  function showReceipt(sale: SaleRow, afterSale: boolean) {
+    const data = receiptFromSale(
+      sale,
       {
         name: pos.store.name,
         phone: pos.store.phone,
@@ -272,68 +296,57 @@ export function SellScreen({ pos }: { pos: PosContext }) {
         receiptFooter: pos.store.receiptFooter,
       },
       pos.orgName,
+      pos.register.name,
       locale,
     );
-    setReceipt({ data, changeDue, afterSale });
+    setReceipt({ data, changeDue: sale.changeDue, afterSale });
     setDialog("receipt");
     return data;
   }
 
+  /** The sale is recorded on this till first (receipt number included), then synced. */
   async function completeSale(payments: TenderLine[]) {
     setSubmitting(true);
+    let sale: SaleRow;
     try {
-      const result = await completeOrder(
-        salePayload(cart, { storeId: pos.store.id, registerId, shiftId: pos.shift.id }, priced.total, payments),
-      );
-      // The sale is final: start a new cart before anything else can fail.
-      close();
-      dispatch({ type: "clear", clientUuid: crypto.randomUUID(), startedAt: new Date().toISOString() });
-      setSelectedKey(null);
-      gridRef.current?.reload();
-      try {
-        const data = await showReceipt(result.orderId, result.changeDue, true);
-        if (autoPrint) void printer.print(data);
-      } catch {
-        close();
-        toast.success(t("saleDone", { number: result.receiptNumber }));
-      }
-    } catch (e) {
-      const key = errorKey(e instanceof SaleError ? e.hint : null, e instanceof SaleError ? e.code : null);
-      if (key === "price_changed" || key === "totals_mismatch") {
-        try {
-          dispatch({ type: "updatePrices", variants: await refreshVariants(cart) });
-        } catch {
-          // Keep the cart; the next attempt reports again.
-        }
-        // Org settings (tax mode, discount limit) come from the page: reload them too.
-        if (key === "totals_mismatch") router.refresh();
-        close();
-      } else if (key === "replay_mismatch") {
-        // This cart's key already belongs to a completed sale (its reply was lost, then the
-        // cart changed). Show that sale; the cart stays, under a new key, for the cashier to fix.
-        dispatch({ type: "rekey", clientUuid: crypto.randomUUID() });
-        const earlier = parseDetail(e instanceof SaleError ? e.detail : null);
-        if (earlier?.order_id) void openReceipt(earlier.order_id);
-        else close();
-      } else if (key === "approval_required") {
-        setAfterApproval(true);
-        setDialog("approval");
-      } else if (key === "shift_not_open" || key === "register_unavailable") {
-        router.refresh();
-      }
-      // Network errors keep the payment dialog open: retrying sends the same client_uuid.
-      toast.error(tErrors(key));
-    } finally {
+      sale = await queueSale(db, {
+        cart,
+        payments,
+        priced,
+        config,
+        seller: actor,
+        sessionMemberId,
+        deviceId: till.deviceId,
+        offline: !navigator.onLine || !engine.state.online,
+      });
+    } catch {
+      // Nothing was recorded (storage full or blocked): the cart and payment dialog stay.
+      toast.error(tErrors("storage_failed"));
       setSubmitting(false);
+      return;
     }
+    engine.kick();
+    close();
+    dispatch({ type: "clear", clientUuid: crypto.randomUUID(), startedAt: new Date().toISOString() });
+    setSelectedKey(null);
+    gridRef.current?.reload();
+    const data = showReceipt(sale, true);
+    if (autoPrint) void printer.print(data);
+    setSubmitting(false);
   }
 
-  async function openReceipt(orderId: string) {
-    try {
-      await showReceipt(orderId, 0, false);
-    } catch {
-      toast.error(tErrors("network"));
-    }
+  async function openReceipt(clientUuid: string) {
+    const sale = await db.sales.get(clientUuid);
+    if (sale) showReceipt(sale, false);
+  }
+
+  /** An owner/manager enters their PIN on this till; their key signs `message`. */
+  async function approve(approverMemberId: string, pin: string, message: string) {
+    const approver = approvers.find((m) => m.memberId === approverMemberId);
+    if (!approver) return { ok: false as const, reason: "not_approver" };
+    const res = await verifyPin(db, approver, pin);
+    if (!res.ok) return { ok: false as const, reason: res.reason };
+    return { ok: true as const, keyId: res.keyId, proof: await sign(res.key, message) };
   }
 
   // ---------------------------------------------------------------------------
@@ -354,7 +367,7 @@ export function SellScreen({ pos }: { pos: PosContext }) {
           return gridRef.current?.focusSearch();
         case "F4":
           e.preventDefault();
-          return park();
+          return void park();
         case "F8":
           e.preventDefault();
           return newOrder();
@@ -439,10 +452,8 @@ export function SellScreen({ pos }: { pos: PosContext }) {
     <div className="flex h-dvh flex-col bg-background">
       <PosTopBar
         pos={pos}
-        onSignOut={() => {
-          // The open cart is parked under its owner before the till changes hands.
-          park(true);
-        }}
+        onSync={() => setDialog("sync")}
+        onLock={till.lock}
         onReceipts={() => setDialog("receipts")}
         onHelp={() => setDialog("help")}
         autoPrint={autoPrint}
@@ -454,7 +465,13 @@ export function SellScreen({ pos }: { pos: PosContext }) {
 
       <main className="grid min-h-0 flex-1 gap-3 p-3 lg:grid-cols-[minmax(22rem,38%)_1fr]">
         <div className="hidden min-h-0 flex-col lg:flex">{cartPanel}</div>
-        <ProductGrid ref={gridRef} storeId={pos.store.id} categories={pos.categories} onPick={pick} onSubmitQuery={submitQuery} />
+        <ProductGrid
+          ref={gridRef}
+          categories={pos.categories}
+          search={(opts) => searchVariants(db, { ...opts, limit: PAGE_SIZE })}
+          onPick={pick}
+          onSubmitQuery={submitQuery}
+        />
       </main>
 
       {/* Portrait tablets and phones: the cart lives in a sheet behind a sticky bar. */}
@@ -511,17 +528,23 @@ export function SellScreen({ pos }: { pos: PosContext }) {
       />
       <ApprovalDialog
         open={dialog === "approval"}
-        storeId={pos.store.id}
+        approvers={approvers}
         description={t("approval.description", { amount: formatEgp(priced.discountTotal, locale) })}
-        onSubmit={(approverMemberId, pin) =>
-          requestApproval({ storeId: pos.store.id, clientUuid: cart.clientUuid, approverMemberId, pin, amount: priced.discountTotal })
-        }
+        onSubmit={async (approverMemberId, pin) => {
+          const res = await approve(approverMemberId, pin, proofMessage.approve(cart.clientUuid, priced.discountTotal));
+          if (res.ok) {
+            dispatch({
+              type: "setApproval",
+              approval: { approverMemberId, keyId: res.keyId, amount: priced.discountTotal, proof: res.proof },
+            });
+          }
+          return res;
+        }}
         onClose={() => {
           setAfterApproval(false);
           close();
         }}
-        onApproved={(approvalId) => {
-          dispatch({ type: "setApproval", approvalId });
+        onApproved={() => {
           toast.success(t("approval.approved"));
           setDialog(afterApproval ? "payment" : null);
           setAfterApproval(false);
@@ -529,27 +552,23 @@ export function SellScreen({ pos }: { pos: PosContext }) {
       />
       <ApprovalDialog
         open={dialog === "takeover" && !!takingOver}
-        storeId={pos.store.id}
+        approvers={approvers}
         description={t("parked.takeoverDescription", { name: takingOver?.owner.name ?? t("parked.someone") })}
-        onSubmit={(approverMemberId, pin) =>
-          approveHeldOrder({
-            storeId: pos.store.id,
-            cartUuid: takingOver!.clientUuid,
-            ownerUserId: takingOver!.owner.id,
-            approverMemberId,
-            pin,
-          })
-        }
+        onSubmit={async (approverMemberId, pin) => {
+          const res = await approve(approverMemberId, pin, proofMessage.takeover(takingOver!.clientUuid, me.memberId));
+          if (res.ok) {
+            const held = takingOver!;
+            setTakingOver(null);
+            await resume(held, { approverMemberId, keyId: res.keyId, proof: res.proof });
+            toast.success(t("parked.takenOver", { name: held.owner.name ?? t("parked.someone") }));
+          }
+          return res;
+        }}
         onClose={() => {
           setTakingOver(null);
           setDialog("parked");
         }}
-        onApproved={() => {
-          const held = takingOver!;
-          setTakingOver(null);
-          resume(held, true);
-          toast.success(t("parked.takenOver", { name: held.owner.name ?? t("parked.someone") }));
-        }}
+        onApproved={() => {}}
       />
       <PaymentDialog
         open={dialog === "payment"}
@@ -560,7 +579,6 @@ export function SellScreen({ pos }: { pos: PosContext }) {
       />
       <CustomerSheet
         open={dialog === "customer"}
-        orgId={pos.orgId}
         current={cart.customer}
         onClose={close}
         onSelect={(customer) => {
@@ -570,14 +588,15 @@ export function SellScreen({ pos }: { pos: PosContext }) {
       />
       <ParkedSheet
         open={dialog === "parked"}
-        userId={me.id}
+        memberId={me.memberId}
         carts={parked}
         pricesIncludeTax={pos.pricesIncludeTax}
         onClose={close}
-        onResume={resume}
-        onDiscard={discardParked}
+        onResume={(c) => void resume(c)}
+        onDiscard={(c) => void discardParked(c)}
       />
-      <ReceiptsSheet open={dialog === "receipts"} registerId={registerId} onClose={close} onOpenReceipt={openReceipt} />
+      <ReceiptsSheet open={dialog === "receipts"} onClose={close} onOpenReceipt={(id) => void openReceipt(id)} />
+      <SyncSheet open={dialog === "sync"} onClose={close} />
       <ReceiptDialog
         receipt={dialog === "receipt" ? (receipt?.data ?? null) : null}
         changeDue={receipt?.afterSale ? receipt.changeDue : undefined}
@@ -597,7 +616,7 @@ export function SellScreen({ pos }: { pos: PosContext }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
-            <Button variant="outline" onClick={() => { park(); close(); }}>
+            <Button variant="outline" onClick={() => { void park(); close(); }}>
               {t("park")}
             </Button>
             <AlertDialogAction variant="destructive" onClick={() => newOrder(true)}>

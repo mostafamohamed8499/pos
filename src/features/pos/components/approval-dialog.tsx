@@ -1,40 +1,41 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { ShieldCheckIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { listApprovers, type Approver } from "../api";
+import type { MemberRow } from "../offline/db";
 import { Keypad } from "./keypad";
 
-export type ApprovalResult = { ok: true; approvalId?: string } | { ok: false; reason: string };
+export type ApprovalResult = { ok: true } | { ok: false; reason: string };
 
 /**
- * Manager/owner approval: pick the approver, enter their PIN. The caller decides what is being
- * approved (a discount above the cashier limit, or resuming another cashier's held order).
+ * Manager/owner approval: pick the approver, enter their PIN (checked on this till, so it works
+ * offline; their key signs the approval). The caller decides what is being approved (a discount
+ * above the cashier limit, or resuming another member's held order).
  */
 export function ApprovalDialog({
   open,
-  storeId,
+  approvers,
   description,
   onSubmit,
   onClose,
   onApproved,
 }: {
   open: boolean;
-  storeId: string;
+  approvers: MemberRow[];
   description: string;
   onSubmit: (approverMemberId: string, pin: string) => Promise<ApprovalResult>;
   onClose: () => void;
-  onApproved: (approvalId: string | null) => void;
+  onApproved: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-sm">
         {open && (
-          <ApprovalForm storeId={storeId} description={description} onSubmit={onSubmit} onClose={onClose} onApproved={onApproved} />
+          <ApprovalForm approvers={approvers} description={description} onSubmit={onSubmit} onClose={onClose} onApproved={onApproved} />
         )}
       </DialogContent>
     </Dialog>
@@ -42,49 +43,34 @@ export function ApprovalDialog({
 }
 
 function ApprovalForm({
-  storeId,
+  approvers,
   description,
   onSubmit,
   onClose,
   onApproved,
 }: {
-  storeId: string;
+  approvers: MemberRow[];
   description: string;
   onSubmit: (approverMemberId: string, pin: string) => Promise<ApprovalResult>;
   onClose: () => void;
-  onApproved: (approvalId: string | null) => void;
+  onApproved: () => void;
 }) {
   const t = useTranslations("pos.approval");
   const tPos = useTranslations("pos");
   const tRoles = useTranslations("roles");
-  const [approvers, setApprovers] = useState<Approver[] | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(approvers.length === 1 ? approvers[0].memberId : null);
   const [pin, setPin] = useState("");
   const pinRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  useEffect(() => {
-    let live = true;
-    listApprovers(storeId)
-      .then((list) => {
-        if (!live) return;
-        setApprovers(list);
-        if (list.length === 1) setSelected(list[0].memberId);
-      })
-      .catch(() => live && setApprovers([]));
-    return () => {
-      live = false;
-    };
-  }, [storeId]);
-
   function submit() {
     if (!selected || pin.length < 4) return;
     startTransition(async () => {
       const res = await onSubmit(selected, pin);
-      if (res.ok) return onApproved(res.approvalId ?? null);
+      if (res.ok) return onApproved();
       setPin("");
-      setError(["wrong_pin", "locked", "no_pin", "not_approver", "too_many_attempts"].includes(res.reason) ? res.reason : "network");
+      setError(["wrong_pin", "locked", "blocked", "no_key", "not_approver"].includes(res.reason) ? res.reason : "wrong_pin");
     });
   }
 
@@ -104,9 +90,7 @@ function ApprovalForm({
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
 
-      {approvers === null ? (
-        <p className="text-sm text-muted-foreground">{tPos("loading")}</p>
-      ) : approvers.length === 0 ? (
+      {approvers.length === 0 ? (
         <p className="text-sm text-destructive">{t("noApprovers")}</p>
       ) : (
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("approver")}>

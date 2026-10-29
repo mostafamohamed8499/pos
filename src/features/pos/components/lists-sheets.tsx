@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { PlayIcon, ReceiptTextIcon, ShieldCheckIcon, Trash2Icon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -10,14 +10,15 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import type { Locale } from "@/i18n/config";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { formatEgp } from "@/lib/money";
-import { recentReceipts, type ReceiptSummary } from "../api";
 import { priceCart } from "../cart/cart-reducer";
+import { useLive } from "../offline/hooks";
+import { useTill } from "../offline/till-context";
 import type { ParkedCart } from "../parked";
 
 /** Held carts on this register: resume or discard. */
 export function ParkedSheet({
   open,
-  userId,
+  memberId,
   carts,
   pricesIncludeTax,
   onClose,
@@ -25,8 +26,8 @@ export function ParkedSheet({
   onDiscard,
 }: {
   open: boolean;
-  /** The signed-in user: their own orders resume directly; others' need a manager PIN. */
-  userId: string;
+  /** The member selling: their own orders resume directly; others' need a manager PIN. */
+  memberId: string;
   carts: ParkedCart[];
   pricesIncludeTax: boolean;
   onClose: () => void;
@@ -58,11 +59,11 @@ export function ParkedSheet({
                   {t("items", { count: formatNumber(c.lines.length, locale) })} ·{" "}
                   {formatDateTime(c.parkedAt, locale, { timeStyle: "short" })}
                 </div>
-                <div className={c.owner.id === userId ? "text-sm text-muted-foreground" : "text-sm font-medium text-amber-700 dark:text-amber-400"}>
-                  {c.owner.id === userId ? t("parkedByMe") : t("parkedBy", { name: c.owner.name ?? t("someone") })}
+                <div className={c.owner.memberId === memberId ? "text-sm text-muted-foreground" : "text-sm font-medium text-amber-700 dark:text-amber-400"}>
+                  {c.owner.memberId === memberId ? t("parkedByMe") : t("parkedBy", { name: c.owner.name ?? t("someone") })}
                 </div>
               </div>
-              {c.owner.id !== userId ? null : confirming === c.clientUuid ? (
+              {c.owner.memberId !== memberId ? null : confirming === c.clientUuid ? (
                 <Button variant="destructive" onClick={() => onDiscard(c)}>
                   {t("confirmDiscard")}
                 </Button>
@@ -71,8 +72,8 @@ export function ParkedSheet({
                   <Trash2Icon />
                 </Button>
               )}
-              <Button className="h-11" variant={c.owner.id === userId ? "default" : "outline"} onClick={() => onResume(c)}>
-                {c.owner.id === userId ? <PlayIcon className="rtl:-scale-x-100" /> : <ShieldCheckIcon />}
+              <Button className="h-11" variant={c.owner.memberId === memberId ? "default" : "outline"} onClick={() => onResume(c)}>
+                {c.owner.memberId === memberId ? <PlayIcon className="rtl:-scale-x-100" /> : <ShieldCheckIcon />}
                 {t("resume")}
               </Button>
             </li>
@@ -83,38 +84,22 @@ export function ParkedSheet({
   );
 }
 
-/** Last receipts of this register, for viewing and reprinting. */
+/** Last sales rung up on this till (newest first), for viewing and reprinting, with their sync state. */
 export function ReceiptsSheet({
   open,
-  registerId,
   onClose,
   onOpenReceipt,
 }: {
   open: boolean;
-  registerId: string;
   onClose: () => void;
-  onOpenReceipt: (orderId: string) => void;
+  onOpenReceipt: (clientUuid: string) => void;
 }) {
   const t = useTranslations("pos.receipts");
+  const tSync = useTranslations("pos.sync");
   const locale = useLocale() as Locale;
   const dir = useDirection();
-  const [list, setList] = useState<ReceiptSummary[] | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    recentReceipts(registerId)
-      .then((r) => {
-        if (!live) return;
-        setList(r);
-        setFailed(false);
-      })
-      .catch(() => live && setFailed(true));
-    return () => {
-      live = false;
-    };
-  }, [open, registerId]);
+  const { db } = useTill();
+  const list = useLive(() => db.sales.orderBy("createdAt").reverse().limit(50).toArray(), [db], null);
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
@@ -124,27 +109,26 @@ export function ReceiptsSheet({
           <SheetDescription>{t("description")}</SheetDescription>
         </SheetHeader>
         <ul className="flex flex-1 flex-col gap-1 overflow-y-auto px-4 pb-4">
-          {failed && <li className="text-sm text-destructive">{t("failed")}</li>}
           {list?.length === 0 && <li className="text-sm text-muted-foreground">{t("empty")}</li>}
           {list?.map((r) => (
-            <li key={r.id}>
+            <li key={r.clientUuid}>
               <button
                 type="button"
-                onClick={() => onOpenReceipt(r.id)}
+                onClick={() => onOpenReceipt(r.clientUuid)}
                 className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-start hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
               >
                 <ReceiptTextIcon className="size-4 text-muted-foreground" />
                 <span className="flex-1">
                   <span dir="ltr" className="font-medium">
-                    {r.receiptNumber}
+                    {r.serverReceiptNumber ?? r.receiptNumber}
                   </span>
-                  {r.completedAt && (
-                    <span className="block text-sm text-muted-foreground">
-                      {formatDateTime(r.completedAt, locale, { dateStyle: "short", timeStyle: "short" })}
-                    </span>
-                  )}
+                  <span className="block text-sm text-muted-foreground">
+                    {formatDateTime(r.createdAt, locale, { dateStyle: "short", timeStyle: "short" })}
+                  </span>
                 </span>
-                {r.status === "voided" && <Badge variant="destructive">{t("voided")}</Badge>}
+                {r.syncStatus !== "done" && (
+                  <Badge variant={r.syncStatus === "failed" ? "destructive" : "secondary"}>{tSync(`status.${r.syncStatus}`)}</Badge>
+                )}
                 <span className="font-semibold">{formatEgp(r.total, locale)}</span>
               </button>
             </li>

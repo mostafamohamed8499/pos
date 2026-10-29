@@ -1,0 +1,107 @@
+import type { WrappedKey } from "./db";
+
+// Member keys. When a member sets a PIN, the browser makes a random 32-byte secret and wraps it
+// with the PIN (PBKDF2-SHA256 → AES-GCM). The server keeps the secret (private schema) and hands
+// the wrapped copy to the branch's tills. On a till, the PIN unwraps the secret into a
+// non-extractable HMAC key that signs what that member does; the server checks the HMAC at sync
+// (private.verify_proof). A wrong PIN fails the AES-GCM tag, so the PIN is never stored anywhere.
+//
+// Messages signed (must match the SQL exactly):
+//   sale     "sale|{client_uuid}|{register_id}|{acting_member_id}|{expected_total}"
+//   approve  "approve|{client_uuid}|{amount}"
+//   hold     "hold|{cart_uuid}|{member_id}|{base_version}"
+//   resume / discard  "{action}|{cart_uuid}|{member_id}"
+//   takeover "takeover|{cart_uuid}|{new_member_id}"
+
+export const PBKDF2_ITERATIONS = 600_000;
+
+const encoder = new TextEncoder();
+
+export function toBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+
+export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
+  const s = atob(text);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+function toHex(buffer: ArrayBuffer): string {
+  return [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function pinKey(pin: string, salt: Uint8Array<ArrayBuffer>, iterations: number) {
+  const base = await crypto.subtle.importKey("raw", encoder.encode(pin), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+/** A new member key: the secret for set_my_pin and its PIN-wrapped copy. */
+export async function createMemberKey(
+  pin: string,
+  iterations = PBKDF2_ITERATIONS,
+): Promise<{ secret: string; wrapped: WrappedKey }> {
+  const secret = crypto.getRandomValues(new Uint8Array(32));
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await pinKey(pin, salt, iterations), secret);
+  return {
+    secret: toBase64(secret),
+    wrapped: { salt: toBase64(salt), iv: toBase64(iv), ct: toBase64(new Uint8Array(ct)), iter: iterations },
+  };
+}
+
+/** The member's signing key, or null when the PIN is wrong. */
+export async function unlockMemberKey(wrapped: WrappedKey, pin: string): Promise<CryptoKey | null> {
+  let secret: ArrayBuffer;
+  try {
+    secret = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: fromBase64(wrapped.iv) },
+      await pinKey(pin, fromBase64(wrapped.salt), wrapped.iter),
+      fromBase64(wrapped.ct),
+    );
+  } catch {
+    return null;
+  }
+  return importSigningKey(new Uint8Array(secret));
+}
+
+export function importSigningKey(secret: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+  return crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+}
+
+/** HMAC-SHA256 of the message, hex (what private.verify_proof compares). */
+export async function sign(key: CryptoKey, message: string): Promise<string> {
+  return toHex(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
+}
+
+export const proofMessage = {
+  sale: (clientUuid: string, registerId: string, memberId: string, expectedTotal: number) =>
+    `sale|${clientUuid}|${registerId}|${memberId}|${expectedTotal}`,
+  approve: (clientUuid: string, amount: number) => `approve|${clientUuid}|${amount}`,
+  hold: (cartUuid: string, memberId: string, baseVersion: number) => `hold|${cartUuid}|${memberId}|${baseVersion}`,
+  update: (action: "resume" | "discard", cartUuid: string, memberId: string) => `${action}|${cartUuid}|${memberId}`,
+  takeover: (cartUuid: string, newMemberId: string) => `takeover|${cartUuid}|${newMemberId}`,
+};
+
+// ---------------------------------------------------------------------------
+// Local PIN throttle. Same backoff as the server: every 5th failure locks the PIN for 15 min,
+// doubling up to 24 h; only a correct PIN resets. After 20 failures that key is blocked on this
+// till for good; setting a new PIN online (a new key) unblocks it.
+// ---------------------------------------------------------------------------
+export const DROP_KEY_AFTER = 20;
+
+export function lockAfterFailure(failures: number, now: number): number | null {
+  if (failures % 5 !== 0) return null;
+  const minutes = Math.min(15 * 2 ** (failures / 5 - 1), 24 * 60);
+  return now + minutes * 60_000;
+}

@@ -61,6 +61,13 @@ export const KNOWN_ERRORS = [
   "note_too_long",
   "invalid_payload",
   "replay_mismatch",
+  "storage_failed",
+  "price_unknown",
+  "bad_proof",
+  "conflict",
+  "not_owner",
+  "gone",
+  "customer_rejected",
   "network",
   "unexpected",
 ] as const;

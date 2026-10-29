@@ -19,8 +19,8 @@ function memoryStorage(): StorageLike & { data: Map<string, string> } {
 }
 
 const water = { variantId: "v1", sellBy: "unit", unitPrice: 700, taxRateBp: 0 } as PosVariant;
-const mona = { id: "user-mona", name: "Mona" };
-const omar = { id: "user-omar", name: "Omar" };
+const mona = { id: "user-mona", memberId: "member-mona", name: "Mona" };
+const omar = { id: "user-omar", memberId: "member-omar", name: "Omar" };
 const withLine = (c: Cart): Cart => ({ ...c, lines: [{ key: "l1", variant: water, quantity: 2, discount: null, scale: null }] });
 
 describe("shared till: carts belong to the signed-in user", () => {

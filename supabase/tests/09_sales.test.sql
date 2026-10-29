@@ -519,12 +519,12 @@ select is(tests.hint_of($$ select public.complete_order(tests.payload('c0000000-
     '[{"method":"cash","amount":8900}]', 8900, jsonb_build_object('approval_id', (select id from ap2)))) $$),
   'approval_required', 'an approval for a smaller amount is not enough');
 select tests.logout();
-update public.discount_approvals set approved_amount = 5000, expires_at = now() - interval '1 second' where id = (select id from ap2);
+update public.discount_approvals set approved_amount = 5000, created_at = now() - interval '25 hours' where id = (select id from ap2);
 select tests.login_as('33333333-3333-3333-3333-333333333333');
 select is(tests.hint_of($$ select public.complete_order(tests.payload('c0000000-0000-4000-8000-0000000000d3',
     '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":10,"unit_price":1000,"discount":{"kind":"amount","value":1100}}]',
     '[{"method":"cash","amount":8900}]', 8900, jsonb_build_object('approval_id', (select id from ap2)))) $$),
-  'approval_required', 'an expired approval is refused');
+  'approval_required', 'an approval older than 24 h is refused');
 select tests.logout();
 
 -- Lockout after 5 wrong PINs
@@ -569,23 +569,23 @@ select tests.logout();
 -- PINs
 -- ===========================================================================
 select tests.login_as('33333333-3333-3333-3333-333333333333');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '4826') $$), 'not_allowed',
-  'cashiers have no approval PIN');
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '1234', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin',
+  'cashiers may set a PIN (Phase 4), with the same strength rules');
 select throws_ok($$ select pin_hash from public.member_pins $$, '42501', null, 'PIN hashes are not readable');
 select is((select count(*) from public.member_pins), 0::bigint, 'cashier sees no PIN rows');
 select tests.logout();
 select tests.login_as('44444444-4444-4444-4444-444444444444');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '1234') $$), 'weak_pin', '1234 is too weak');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '7777') $$), 'weak_pin', '7777 is too weak');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '12a4') $$), 'weak_pin', 'digits only');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '4826') $$), 'ok', 'manager sets a PIN');
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '1234', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin', '1234 is too weak');
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '7777', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin', '7777 is too weak');
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '12a4', tests.test_secret(), tests.test_wrapped()) $$), 'weak_pin', 'digits only');
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '4826', tests.test_secret(), tests.test_wrapped()) $$), 'ok', 'manager sets a PIN');
 select throws_ok($$ select pin_hash from public.member_pins $$, '42501', null, 'not even their own hash');
 select results_eq($$ select member_id, failed_attempts, locked_until from public.member_pins $$,
   $$ values ('a0000000-0000-0000-0000-0000000000a4'::uuid, 0, null::timestamptz) $$,
   'manager sees only their own PIN status; setting it clears the lock');
 select tests.logout();
 select tests.login_as('22222222-2222-2222-2222-222222222222');
-select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '4826') $$), 'not_allowed',
+select is(tests.hint_of($$ select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '4826', tests.test_secret(), tests.test_wrapped()) $$), 'not_allowed',
   'owner B cannot set a PIN in org A');
 select is(tests.hint_of($$ select public.pos_approvers('a1000000-0000-0000-0000-000000000001') $$), 'not_allowed',
   'owner B cannot list org A approvers');
@@ -662,7 +662,7 @@ select is(tests.update_count('register_counters', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaa
 select tests.logout();
 
 select ok(not has_function_privilege('anon', 'public.complete_order(jsonb)', 'execute'), 'anon cannot complete orders');
-select ok(not has_function_privilege('anon', 'public.open_shift(uuid, bigint, uuid)', 'execute'), 'anon cannot open shifts');
+select ok(not has_function_privilege('anon', 'public.open_shift(uuid, bigint, uuid, uuid)', 'execute'), 'anon cannot open shifts');
 select ok(not has_function_privilege('anon', 'public.request_discount_approval(uuid, uuid, uuid, text, bigint)', 'execute'),
   'anon cannot request approvals');
 select ok(not has_function_privilege('anon', 'public.pos_variants(uuid, text, uuid, integer, integer)', 'execute'),

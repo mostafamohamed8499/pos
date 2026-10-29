@@ -7,6 +7,8 @@ import { receiptFromOrder } from "@/features/pos/receipt/receipt-data";
 import { createScanDetector } from "@/features/pos/scanner";
 import type { PosVariant } from "@/features/pos/types";
 
+const AP = { approverMemberId: "member-m", keyId: "key-1", amount: 500, proof: "ab" };
+
 const variant = (over: Partial<PosVariant>): PosVariant => ({
   variantId: "v1", productId: "p1", nameAr: "بيبسي", nameEn: "Pepsi", variantNameAr: null, variantNameEn: null,
   sellBy: "unit", unitPrice: 1000, taxRateBp: 0, sku: null, barcode: null, imagePath: null, categoryId: null,
@@ -16,7 +18,7 @@ const pepsi = variant({});
 const almond = variant({ variantId: "v2", nameAr: "لوز", sellBy: "weight", unitPrice: 48000 });
 
 describe("cartReducer", () => {
-  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z", { id: "user-a", name: "Mona" });
+  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z", { id: "user-a", memberId: "member-a", name: "Mona" });
 
   it("merges taps on the same unit item", () => {
     let c = cartReducer(start, { type: "add", variant: pepsi, quantity: 1, key: "a" });
@@ -51,13 +53,13 @@ describe("cartReducer", () => {
 
   it("clears the approval whenever discounts or lines change", () => {
     let c: Cart = cartReducer(start, { type: "add", variant: pepsi, quantity: 10, key: "a" });
-    c = cartReducer(c, { type: "setApproval", approvalId: "ap" });
+    c = cartReducer(c, { type: "setApproval", approval: AP });
     c = cartReducer(c, { type: "setOrderDiscount", discount: { kind: "percent", value: 2000 } });
-    expect(c.approvalId).toBeNull();
+    expect(c.approval).toBeNull();
     expect(priceCart(c, true)).toMatchObject({ subtotal: 10000, discountTotal: 2000, total: 8000 });
-    c = cartReducer(c, { type: "setApproval", approvalId: "ap" });
+    c = cartReducer(c, { type: "setApproval", approval: AP });
     c = cartReducer(c, { type: "setCustomer", customer: { id: "c", name: "x", phone: null } });
-    expect(c.approvalId).toBe("ap");
+    expect(c.approval).toBe(AP);
   });
 
   it("clear starts a new sale with a new key", () => {
@@ -112,7 +114,7 @@ describe("scan detector", () => {
 });
 
 describe("review regressions", () => {
-  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z", { id: "user-a", name: "Mona" });
+  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z", { id: "user-a", memberId: "member-a", name: "Mona" });
 
   it("re-derives the grams of a price label when the price per kg changes", () => {
     const cumin = variant({ variantId: "v4", sellBy: "weight", unitPrice: 4004 });
@@ -124,9 +126,9 @@ describe("review regressions", () => {
 
   it("rekey keeps the cart under a new key and drops the approval", () => {
     let c = cartReducer(start, { type: "add", variant: pepsi, quantity: 2, key: "a" });
-    c = cartReducer(c, { type: "setApproval", approvalId: "ap" });
+    c = cartReducer(c, { type: "setApproval", approval: AP });
     c = cartReducer(c, { type: "rekey", clientUuid: "uuid-9" });
-    expect(c).toMatchObject({ clientUuid: "uuid-9", approvalId: null });
+    expect(c).toMatchObject({ clientUuid: "uuid-9", approval: null });
     expect(c.lines).toHaveLength(1);
   });
 

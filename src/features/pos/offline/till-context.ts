@@ -1,0 +1,28 @@
+"use client";
+
+import { createContext, useContext } from "react";
+import type { MemberRow, PosDb, RegisterConfig } from "./db";
+import type { Actor } from "./outbox";
+import type { SyncEngine } from "./sync-engine";
+
+/** The running till: its database and sync engine, who is signed in and who is selling. */
+export type Till = {
+  db: PosDb;
+  engine: SyncEngine;
+  config: RegisterConfig;
+  deviceId: string;
+  members: MemberRow[];
+  /** The member of the signed-in session (their own sales need no PIN). */
+  sessionMemberId: string | null;
+  actor: Actor & { role: MemberRow["role"] };
+  /** Locks the till: the next member unlocks it with their PIN. */
+  lock: () => void;
+};
+
+export const TillContext = createContext<Till | null>(null);
+
+export function useTill(): Till {
+  const till = useContext(TillContext);
+  if (!till) throw new Error("useTill outside the till");
+  return till;
+}

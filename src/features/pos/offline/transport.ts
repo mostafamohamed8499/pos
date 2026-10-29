@@ -1,0 +1,159 @@
+"use client";
+
+import { createClient } from "@/lib/supabase/client";
+import type { Json } from "@/types/database";
+
+// Every call the till makes to the server while syncing. Each answer is sorted into what the
+// sync engine needs to decide: done, try again later (network, server busy), sign in again
+// (auth), or refused for good (an error key from our RPCs: retrying won't help).
+
+export type Outcome<T> =
+  | { ok: true; data: T }
+  | { ok: false; kind: "network" | "auth" | "transient" | "permanent"; hint: string | null; detail: string | null };
+
+/** A request with no answer within this time counts as a network failure (safe to resend). */
+const TIMEOUT_MS = 20_000;
+
+type PgError = { code?: string; hint?: string | null; details?: string | null; message?: string };
+
+export function classify(error: PgError | null, status: number): Exclude<Outcome<never>, { ok: true }> {
+  const hint = error?.hint || null;
+  const detail = error?.details || null;
+  if (hint && hint !== "network") return { ok: false, kind: "permanent", hint, detail };
+  const code = error?.code ?? "";
+  if (status === 401 || code === "28000" || code.startsWith("PGRST30")) return { ok: false, kind: "auth", hint: null, detail };
+  // supabase-js reports a failed fetch (no answer) as status 0 with an empty code.
+  if (!status || !code) return { ok: false, kind: "network", hint: null, detail };
+  return { ok: false, kind: "transient", hint: null, detail: detail ?? error?.message ?? code };
+}
+
+const client = () => createClient();
+
+// The generated types know every RPC; the transport stays generic on purpose.
+type AnyRpc = (
+  fn: string,
+  args: unknown,
+) => { abortSignal(signal: AbortSignal): PromiseLike<{ data: unknown; error: PgError | null; status: number }> };
+
+async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<Outcome<T>> {
+  try {
+    const supabase = client();
+    const call = supabase.rpc.bind(supabase) as unknown as AnyRpc;
+    const res = await call(fn, args).abortSignal(AbortSignal.timeout(TIMEOUT_MS));
+    if (res.error) return classify(res.error, res.status);
+    return { ok: true, data: res.data as T };
+  } catch {
+    return { ok: false, kind: "network", hint: null, detail: null };
+  }
+}
+
+export type SaleAnswer = { order_id: string; receipt_number: string; replayed: boolean; flags?: number };
+export type HeldAnswer = { ok: boolean; reason?: string; version?: number };
+
+export type PullAnswer = {
+  upper: string;
+  after: Record<string, [string, string]>;
+  has_more: boolean;
+  categories: Array<{ id: string; parent_id: string | null; name_ar: string; name_en: string | null; sort_order: number; is_active: boolean }>;
+  products: Array<{
+    id: string; category_id: string | null; name_ar: string; name_en: string | null; tax_rate_bp: number;
+    image_path: string | null; search_text: string; is_active: boolean;
+  }>;
+  variants: Array<{
+    id: string; product_id: string; name_ar: string | null; name_en: string | null; sell_by: "unit" | "weight";
+    price: number | null; price_per_kg: number | null; sku: string | null; barcode: string | null; scale_plu: string | null;
+    track_inventory: boolean; low_stock_threshold: number | null; sort_order: number; is_active: boolean;
+  }>;
+  customers: Array<{ id: string; name: string; phone: string | null; is_active: boolean }>;
+  stock: Array<{ variant_id: string; on_hand: number }>;
+  held: Array<{
+    cart_uuid: string; owner_member_id: string; owner_user_id: string; cart: unknown;
+    status: "held" | "resumed" | "discarded" | "sold"; version: number; parked_at: string;
+  }>;
+  org: { id: string; name: string; max_cashier_discount_bp: number; prices_include_tax: boolean; sync_alert_hours: number };
+  store: {
+    id: string; name: string; code: string; phone: string | null; address: string | null; receipt_header: string | null;
+    receipt_footer: string | null; scale_barcode: unknown; is_active: boolean;
+  };
+  register: { id: string; name: string; code: string; is_active: boolean };
+  last_seq: number;
+  shift: { id: string; opened_at: string; opened_by_name: string | null } | null;
+  device: { device_id: string; last_seen_at: string } | null;
+  members: Array<{
+    member_id: string; user_id: string; name: string | null; role: "owner" | "manager" | "cashier";
+    key_id: string | null; wrapped: { salt: string; iv: string; ct: string; iter: number } | null;
+  }>;
+};
+
+export const transport = {
+  completeOrder: (payload: Record<string, unknown>) => rpc<SaleAnswer>("complete_order", { p_order: payload as Json }),
+
+  openShift: (p: { registerId: string; openingCash: number; clientUuid: string; shiftId: string }) =>
+    rpc<string>("open_shift", {
+      p_register_id: p.registerId,
+      p_opening_cash: p.openingCash,
+      p_client_uuid: p.clientUuid,
+      p_shift_id: p.shiftId,
+    }),
+
+  /** A customer added on the till. A phone already on file returns that customer's id. */
+  async addCustomer(c: { id: string; orgId: string; name: string; phone: string | null }): Promise<Outcome<{ id: string }>> {
+    const supabase = client();
+    try {
+      const mine = await supabase.from("customers").select("id").eq("id", c.id).maybeSingle();
+      if (mine.error) return classify(mine.error, mine.status);
+      if (mine.data) return { ok: true, data: { id: mine.data.id } };
+      if (c.phone) {
+        const same = await supabase.from("customers").select("id").eq("org_id", c.orgId).eq("phone", c.phone).maybeSingle();
+        if (same.error) return classify(same.error, same.status);
+        if (same.data) return { ok: true, data: { id: same.data.id } };
+      }
+      const res = await supabase.from("customers").insert({ id: c.id, org_id: c.orgId, name: c.name, phone: c.phone });
+      // A 4xx (bad phone, RLS) won't pass on a retry either.
+      const refused = res.status >= 400 && res.status < 500 && res.status !== 401;
+      if (res.error) return classify(refused ? { ...res.error, hint: res.error.hint || "customer_rejected" } : res.error, res.status);
+      return { ok: true, data: { id: c.id } };
+    } catch {
+      return { ok: false, kind: "network", hint: null, detail: null };
+    }
+  },
+
+  saveHeld: (req: Record<string, unknown>) => rpc<HeldAnswer>("save_held_order", { p_req: req as Json }),
+  updateHeld: (req: Record<string, unknown>, action: "resume" | "discard") =>
+    rpc<HeldAnswer>("update_held_order", { p_req: req as Json, p_action: action }),
+
+  reportFailure: (payload: Record<string, unknown>, hint: string | null, detail: string | null) =>
+    rpc<null>("report_sync_failure", { p_payload: payload as Json, p_hint: hint, p_detail: detail }),
+
+  pull: (registerId: string, since: string, upper: string | null, after: Record<string, unknown> | null) =>
+    rpc<PullAnswer>("pos_sync_pull", { p_register_id: registerId, p_since: since, p_upper: upper, p_after: after as Json, p_limit: 1000 }),
+
+  heartbeat: (p: { registerId: string; deviceId: string; pending: number; failed: number; oldestPending: string | null; appVersion: string }) =>
+    rpc<{ ok: boolean; reason?: string }>("register_heartbeat", {
+      p_register_id: p.registerId,
+      p_device_id: p.deviceId,
+      p_pending: p.pending,
+      p_failed: p.failed,
+      p_oldest_pending: p.oldestPending,
+      p_app_version: p.appVersion,
+    }),
+
+  claim: (registerId: string, deviceId: string, force: boolean) =>
+    rpc<{ ok: boolean; last_seq?: number; reason?: string; last_seen_at?: string; pending_count?: number }>("claim_register", {
+      p_register_id: registerId,
+      p_device_id: deviceId,
+      p_force: force,
+    }),
+
+  /** One refresh attempt after an auth error (the refresh token outlives a long offline day). */
+  async refreshSession(): Promise<boolean> {
+    try {
+      const { data, error } = await client().auth.refreshSession();
+      return !error && !!data.session;
+    } catch {
+      return false;
+    }
+  },
+};
+
+export type Transport = typeof transport;

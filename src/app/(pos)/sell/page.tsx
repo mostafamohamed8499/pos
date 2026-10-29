@@ -1,16 +1,20 @@
 import { redirect } from "next/navigation";
-import { OpenShiftCard } from "@/features/pos/components/setup";
 import { SellScreenLoader } from "@/features/pos/components/sell-screen-loader";
-import { loadPosState } from "@/features/pos/queries";
+import { loadRegister } from "@/features/pos/queries";
 import { requireAppContext } from "@/lib/auth";
 
+// Online, this checks the device's register and the session; the till then runs from its own
+// database. Offline, the service worker serves the last copy of this page and the till boots alone.
 export default async function SellPage() {
   const ctx = await requireAppContext();
-  const state = await loadPosState(ctx);
-  if (state.status === "setup") redirect("/sell/setup");
-  if (state.status === "noShift") {
-    return <OpenShiftCard registerId={state.register.id} registerName={state.register.name} storeName={state.storeName} />;
-  }
-  // Remount on register, shift or user change: the open cart belongs to the signed-in user.
-  return <SellScreenLoader key={`${state.pos.register.id}:${state.pos.shift.id}:${state.pos.user.id}`} pos={state.pos} />;
+  const register = await loadRegister(ctx);
+  if (!register) redirect("/sell/setup");
+  return (
+    <SellScreenLoader
+      key={`${register.id}:${ctx.user.id}`}
+      registerId={register.id}
+      registerName={register.name}
+      session={{ userId: ctx.user.id, name: ctx.user.fullName ?? ctx.user.email, canForce: ctx.role !== "cashier" }}
+    />
+  );
 }

@@ -9,19 +9,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useDirection } from "@/components/ui/direction";
-import { addCustomer } from "../actions";
-import { searchCustomers } from "../api";
+import { normalizeNumberInput } from "@/lib/numbers";
+import { normalizePhone } from "@/lib/phone";
+import { searchCustomers } from "../offline/catalog";
+import { queueCustomer } from "../offline/outbox";
+import { useTill } from "../offline/till-context";
 import type { PosCustomer } from "../types";
 
 export function CustomerSheet({
   open,
-  orgId,
   current,
   onClose,
   onSelect,
 }: {
   open: boolean;
-  orgId: string;
   current: PosCustomer | null;
   onClose: () => void;
   onSelect: (customer: PosCustomer | null) => void;
@@ -35,18 +36,17 @@ export function CustomerSheet({
           <SheetTitle>{t("title")}</SheetTitle>
           <SheetDescription>{t("description")}</SheetDescription>
         </SheetHeader>
-        {open && <CustomerPicker orgId={orgId} current={current} onSelect={onSelect} />}
+        {open && <CustomerPicker current={current} onSelect={onSelect} />}
       </SheetContent>
     </Sheet>
   );
 }
 
+/** Customers come from the till's database; one added here is usable at once and syncs later. */
 function CustomerPicker({
-  orgId,
   current,
   onSelect,
 }: {
-  orgId: string;
   current: PosCustomer | null;
   onSelect: (customer: PosCustomer | null) => void;
 }) {
@@ -60,32 +60,46 @@ function CustomerPicker({
   const [newId, setNewId] = useState(() => crypto.randomUUID());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, startTransition] = useTransition();
+  const { db, config } = useTill();
 
   useEffect(() => {
     if (!query.trim()) return;
     let live = true;
+    const digits = normalizeNumberInput(query.trim()).replace(/[\s-]/g, "");
+    const phonePrefix = /^\+?\d+$/.test(digits) ? digits.replace(/^\+?20/, "0") : null;
     const timer = setTimeout(() => {
-      searchCustomers(orgId, query)
+      searchCustomers(db, query, phonePrefix)
         .then((r) => live && setResults(r))
         .catch(() => live && setResults([]));
-    }, 250);
+    }, 150);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [orgId, query]);
+  }, [db, query]);
 
   function save() {
+    const trimmed = name.trim();
+    const normalized = phone.trim() ? normalizePhone(phone) : null;
+    const next: Record<string, string> = {};
+    if (!trimmed || trimmed.length > 200) next.name = "name";
+    if (phone.trim() && !normalized) next.phone = "phone";
+    setErrors(next);
+    if (Object.keys(next).length) return;
     startTransition(async () => {
-      const res = await addCustomer({ id: newId, name, phone });
-      if (!res.ok) {
-        setErrors(Object.fromEntries(Object.entries(res.fieldErrors ?? {}).map(([k, v]) => [k, String(v)])));
-        if (!res.fieldErrors) toast.error(tCommon(res.error as "unexpectedError"));
-        return;
+      // A phone already on file (pulled to this till) is that customer.
+      const existing = normalized ? await db.customers.where("phone").equals(normalized).first() : undefined;
+      if (existing?.isActive) {
+        toast.info(t("existing", { name: existing.name }));
+        return onSelect({ id: existing.id, name: existing.name, phone: existing.phone });
       }
-      if (res.data.existing) toast.info(t("existing", { name: res.data.customer.name }));
+      try {
+        await queueCustomer(db, { id: newId, orgId: config.org.id, name: trimmed, phone: normalized });
+      } catch {
+        return void toast.error(tCommon("unexpectedError"));
+      }
       setNewId(crypto.randomUUID());
-      onSelect(res.data.customer);
+      onSelect({ id: newId, name: trimmed, phone: normalized });
     });
   }
 

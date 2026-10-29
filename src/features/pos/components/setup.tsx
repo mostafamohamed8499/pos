@@ -10,7 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createRegister, openShift, setRegister } from "../actions";
+import { parseEgp } from "@/lib/money";
+import { createRegister, setRegister } from "../actions";
+import { resetDevice, unsyncedCounts } from "../offline/db";
 import { Keypad } from "./keypad";
 
 type StoreRegisters = { id: string; name: string; registers: Array<{ id: string; name: string; code: string }> };
@@ -36,6 +38,11 @@ export function RegisterSetup({
 
   function choose(registerId: string) {
     startTransition(async () => {
+      // A register's queue only syncs while that register is open on this device.
+      if (registerId !== currentRegisterId && currentRegisterId) {
+        const counts = await unsyncedCounts(currentRegisterId);
+        if (counts.pending + counts.failed > 0) return void toast.error(t("switchBlocked"));
+      }
       const res = await setRegister(registerId);
       if (!res.ok) return void toast.error(tCommon(res.error as "forbidden"));
       router.push("/sell");
@@ -131,6 +138,7 @@ export function RegisterSetup({
           </CardContent>
         </Card>
       ))}
+      <DeviceReset />
       <Button variant="link" asChild className="self-start">
         <Link href="/">{t("back")}</Link>
       </Button>
@@ -138,29 +146,91 @@ export function RegisterSetup({
   );
 }
 
-/** Shown when the register has no open shift: the cashier counts the opening cash. */
-export function OpenShiftCard({ registerId, registerName, storeName }: { registerId: string; registerName: string; storeName: string }) {
-  const t = useTranslations("pos.shift");
-  const tCommon = useTranslations("common");
-  const router = useRouter();
-  const [cash, setCash] = useState("");
-  const [error, setError] = useState(false);
-  const [clientUuid] = useState(() => crypto.randomUUID());
+/** Wipes the tills' data on this device. Refused while anything is unsynced; typed confirmation. */
+function DeviceReset() {
+  const t = useTranslations("pos.setup.reset");
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
   const [pending, startTransition] = useTransition();
+  const word = t("confirmWord");
 
-  function submit() {
+  function reset() {
     startTransition(async () => {
-      const res = await openShift({ registerId, openingCash: cash, clientUuid });
-      if (!res.ok) {
-        if (res.fieldErrors) return setError(true);
-        return void toast.error(tCommon(res.error as "unexpectedError"));
-      }
-      router.refresh();
+      const counts = await unsyncedCounts();
+      if (counts.pending + counts.failed > 0) return void toast.error(t("blocked", { count: String(counts.pending + counts.failed) }));
+      await resetDevice();
+      toast.success(t("done"));
+      setOpen(false);
+      setTyped("");
     });
   }
 
   return (
-    <div className="flex flex-1 items-center justify-center p-4">
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("title")}</CardTitle>
+        <CardDescription>{t("description")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {open ? (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              reset();
+            }}
+          >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="reset-confirm">{t("typeToConfirm", { word })}</Label>
+              <Input id="reset-confirm" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+            </div>
+            <Button type="submit" variant="destructive" disabled={pending || typed.trim() !== word}>
+              {t("confirm")}
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+              {t("cancel")}
+            </Button>
+          </form>
+        ) : (
+          <Button variant="outline" className="self-start" onClick={() => setOpen(true)}>
+            {t("start")}
+          </Button>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Shown when the register has no open shift: the cashier counts the opening cash (works offline). */
+export function OpenShiftCard({
+  registerName,
+  storeName,
+  onOpen,
+}: {
+  registerName: string;
+  storeName: string;
+  onOpen: (openingCash: number) => Promise<void>;
+}) {
+  const t = useTranslations("pos.shift");
+  const tCommon = useTranslations("common");
+  const [cash, setCash] = useState("");
+  const [error, setError] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  function submit() {
+    const amount = cash.trim() ? parseEgp(cash) : 0;
+    if (amount === null || amount < 0 || amount > 100_000_000_000) return setError(true);
+    startTransition(async () => {
+      try {
+        await onOpen(amount);
+      } catch {
+        toast.error(tCommon("unexpectedError"));
+      }
+    });
+  }
+
+  return (
+    <div className="flex min-h-dvh flex-1 items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>{t("closedTitle")}</CardTitle>

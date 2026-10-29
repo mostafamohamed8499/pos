@@ -2,7 +2,8 @@
 
 import type { Cart } from "./cart/cart-reducer";
 
-// Device-local storage for a register's carts. The open cart belongs to the signed-in user
+// Phase 3 storage of a register's carts, read once by offline/migrate-local-storage.ts (Phase 4
+// keeps carts in the till's database). Device-local storage for a register's carts. The open cart belongs to the signed-in user
 // (one key per user), so the next cashier on a shared till starts empty. Held orders are
 // shared by the register and keep their owner and client_uuid: resuming one can never
 // create a second sale, and resuming someone else's needs a manager PIN (sell screen).
@@ -62,6 +63,10 @@ export function createTillStore(storage: StorageLike | null, registerId: string)
 
     saveCart(cart: Cart) {
       write(cartPrefix + cart.owner.id, cart.lines.length || cart.customer || cart.note ? cart : null);
+    },
+
+    clearCart(userId: string) {
+      write(cartPrefix + userId, null);
     },
 
     loadParked,
