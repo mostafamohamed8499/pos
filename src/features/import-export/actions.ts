@@ -44,13 +44,24 @@ async function analyse(orgId: string, rawRows: RawRow[], missingColumns: Product
   const valid = rows.filter((r) => r.payload);
   const skus = valid.map((r) => r.payload!.sku).filter((v): v is string => !!v);
   const barcodes = valid.map((r) => r.payload!.barcode).filter((v): v is string => !!v);
+  const plus = valid.map((r) => r.payload!.scale_plu).filter((v): v is string => !!v);
 
-  const [{ data: conflicts, error }, { data: categories, error: catError }] = await Promise.all([
-    supabase.rpc("catalog_conflicts", { p_org_id: orgId, p_skus: skus, p_barcodes: barcodes }),
-    supabase.from("categories").select("name_ar, name_en").eq("org_id", orgId),
-  ]);
+  const [{ data: conflicts, error }, { data: categories, error: catError }, { data: pluHits, error: pluError }] =
+    await Promise.all([
+      supabase.rpc("catalog_conflicts", { p_org_id: orgId, p_skus: skus, p_barcodes: barcodes }),
+      supabase.from("categories").select("name_ar, name_en").eq("org_id", orgId),
+      plus.length
+        ? supabase
+            .from("product_variants")
+            .select("id, scale_plu, product:products!inner(name_ar)")
+            .eq("org_id", orgId)
+            .in("scale_plu", plus)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
   if (error) throw error;
   if (catError) throw catError;
+  if (pluError) throw pluError;
+  const pluOwner = new Map(pluHits.map((h) => [h.scale_plu, h]));
 
   const skuOwner = new Map(conflicts.filter((c) => c.kind === "sku").map((c) => [c.value, c]));
   const barcodeOwner = new Map(conflicts.filter((c) => c.kind === "barcode").map((c) => [c.value, c]));
@@ -69,6 +80,10 @@ async function analyse(orgId: string, rawRows: RawRow[], missingColumns: Product
     const barcodeHit = p.barcode ? barcodeOwner.get(p.barcode) : undefined;
     if (barcodeHit && barcodeHit.variant_id !== updating?.variant_id) {
       errors.push({ column: "barcode", key: "products.barcodeTaken", values: { name: barcodeHit.product_name_ar } });
+    }
+    const pluHit = p.scale_plu ? pluOwner.get(p.scale_plu) : undefined;
+    if (pluHit && pluHit.id !== updating?.variant_id) {
+      errors.push({ column: "scale_plu", key: "products.pluTaken", values: { name: pluHit.product.name_ar } });
     }
     // Same rule as the database: unit <-> weight is fixed once a variant has stock history.
     if (updating && updating.has_movements && updating.sell_by !== p.sell_by) {

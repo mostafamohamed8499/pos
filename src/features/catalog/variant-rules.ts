@@ -1,4 +1,5 @@
 import { barcodeProblem } from "@/lib/barcode";
+import { normalizeNumberInput } from "@/lib/numbers";
 import { parseEgp } from "@/lib/money";
 import { parseQuantity, type SellBy } from "@/lib/quantity";
 
@@ -16,6 +17,8 @@ export type VariantText = {
   sku?: string | null;
   barcode?: string | null;
   lowStock?: string | null;
+  /** Item code on scale-printed labels (weight items only). Left out by the import. */
+  scalePlu?: string | null;
 };
 
 export type ParsedVariant = {
@@ -28,9 +31,11 @@ export type ParsedVariant = {
   sku: string | null;
   barcode: string | null;
   low_stock_threshold: number | null;
+  /** Without leading zeros, so "00123" and "123" are the same PLU. */
+  scale_plu: string | null;
 };
 
-export type VariantErrors = Partial<Record<"nameAr" | "nameEn" | "price" | "pricePerKg" | "cost" | "sku" | "barcode" | "lowStock", string>>;
+export type VariantErrors = Partial<Record<"nameAr" | "nameEn" | "price" | "pricePerKg" | "cost" | "sku" | "barcode" | "lowStock" | "scalePlu", string>>;
 
 const blank = (v: string | null | undefined) => (v ?? "").trim() === "";
 const clean = (v: string | null | undefined) => (blank(v) ? null : v!.trim());
@@ -68,6 +73,14 @@ export function parseVariant(input: VariantText): { value: ParsedVariant | null;
     errors.lowStock = "lowStockInvalid";
   }
 
+  let scalePlu: string | null = null;
+  if (!blank(input.scalePlu)) {
+    const digits = normalizeNumberInput(input.scalePlu!);
+    if (input.sellBy !== "weight") errors.scalePlu = "pluWeightOnly";
+    else if (!/^\d{1,6}$/.test(digits) || Number(digits) === 0) errors.scalePlu = "pluInvalid";
+    else scalePlu = String(Number(digits));
+  }
+
   if (Object.keys(errors).length > 0) return { value: null, errors };
   return {
     value: {
@@ -80,6 +93,7 @@ export function parseVariant(input: VariantText): { value: ParsedVariant | null;
       sku,
       barcode,
       low_stock_threshold: lowStock,
+      scale_plu: scalePlu,
     },
     errors,
   };

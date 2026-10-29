@@ -133,3 +133,21 @@
 :root:lang(ar) {
   --app-font-sans: var(--font-plex-arabic), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
+
+/* Receipt printing (sell screen): only the receipt portal prints, on an 80 mm roll. */
+#pos-print {
+  display: none;
+}
+@media print {
+  @page receipt {
+    margin: 0;
+  }
+  body:has(> #pos-print) > :not(#pos-print) {
+    display: none !important;
+  }
+  #pos-print {
+    display: block;
+    page: receipt;
+    width: 80mm;
+  }
+}

@@ -20,6 +20,8 @@ export type ImportPayloadRow = {
   cost: number | null;
   sku: string | null;
   barcode: string | null;
+  /** Without leading zeros. null on an update row leaves the variant's PLU as it is. */
+  scale_plu: string | null;
   low_stock: number | null;
   stock: number | null;
   active: boolean | null;
@@ -67,6 +69,7 @@ const VARIANT_FIELD_TO_COLUMN: Record<keyof VariantErrors, ProductColumn> = {
   sku: "sku",
   barcode: "barcode",
   lowStock: "low_stock",
+  scalePlu: "scale_plu",
 };
 
 export function validateRows(rows: RawRow[], missingColumns: ProductColumn[] = []): ValidationResult {
@@ -78,7 +81,19 @@ export function validateRows(rows: RawRow[], missingColumns: ProductColumn[] = [
 
   const validated = rows.map(validateRow);
 
-  // Duplicates inside the file (SKU and barcode are unique per org).
+  // Duplicates inside the file (SKU, barcode and PLU are unique per org). PLUs compare as
+  // numbers ("0101" = "101"), so they use the parsed value.
+  const pluFirst = new Map<string, number>();
+  for (const r of validated) {
+    const plu = r.payload?.scale_plu;
+    if (!plu) continue;
+    const seenAt = pluFirst.get(plu);
+    if (seenAt === undefined) pluFirst.set(plu, r.row);
+    else {
+      r.errors.push({ column: "scale_plu", key: "duplicateInFile", values: { row: String(seenAt) } });
+      r.payload = null;
+    }
+  }
   for (const column of ["sku", "barcode"] as const) {
     const first = new Map<string, number>();
     for (const r of validated) {
@@ -154,6 +169,7 @@ function validateRow(raw: RawRow): ValidatedRow {
     sku: c.sku,
     barcode: c.barcode,
     lowStock: c.low_stock,
+    scalePlu: c.scale_plu,
   });
   for (const [field, key] of Object.entries(variant.errors)) {
     errors.push({ column: VARIANT_FIELD_TO_COLUMN[field as keyof VariantErrors], key: `products.${key}` });
@@ -192,6 +208,7 @@ function validateRow(raw: RawRow): ValidatedRow {
       cost: v.cost,
       sku: v.sku,
       barcode: v.barcode,
+      scale_plu: v.scale_plu,
       low_stock: v.low_stock_threshold,
       stock,
       active,

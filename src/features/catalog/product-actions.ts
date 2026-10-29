@@ -64,6 +64,13 @@ export async function saveProduct(input: ProductFormInput): Promise<ActionResult
     }
   }
 
+  const seenPlu = new Map<string, number>();
+  for (const v of parsed) {
+    if (!v.scale_plu) continue;
+    if (seenPlu.has(v.scale_plu)) fieldErrors[`variants.${v.index}.scalePlu`] = "pluDuplicate";
+    else seenPlu.set(v.scale_plu, v.index);
+  }
+
   if (Object.keys(fieldErrors).length > 0) return { ok: false, error: "validation", fieldErrors };
 
   const supabase = await createClient();
@@ -81,6 +88,21 @@ export async function saveProduct(input: ProductFormInput): Promise<ActionResult
     const index = seen[c.kind as "sku" | "barcode"].get(c.value);
     if (index !== undefined) {
       fieldErrors[`variants.${index}.${c.kind}`] = { key: `${c.kind}Taken`, values: { name: c.product_name_ar } };
+    }
+  }
+  // Scale PLUs are unique per org (stored without leading zeros).
+  if (seenPlu.size > 0) {
+    const { data: pluHits, error: pluError } = await supabase
+      .from("product_variants")
+      .select("id, scale_plu, product:products!inner(name_ar)")
+      .eq("org_id", ctx.org.id)
+      .in("scale_plu", [...seenPlu.keys()]);
+    if (pluError) return fail(pluError);
+    for (const hit of pluHits) {
+      const index = hit.scale_plu ? seenPlu.get(hit.scale_plu) : undefined;
+      if (index !== undefined && !ownIds.has(hit.id)) {
+        fieldErrors[`variants.${index}.scalePlu`] = { key: "pluTaken", values: { name: hit.product.name_ar } };
+      }
     }
   }
   if (Object.keys(fieldErrors).length > 0) return { ok: false, error: "validation", fieldErrors };
@@ -110,6 +132,7 @@ export async function saveProduct(input: ProductFormInput): Promise<ActionResult
       sku: v.sku,
       barcode: v.barcode,
       low_stock_threshold: v.low_stock_threshold,
+      scale_plu: v.scale_plu,
       is_active: v.is_active,
     })),
   });

@@ -5,6 +5,7 @@
 --   cashier@demo.test  cashier, Maadi branch only
 --   owner-b@demo.test  owner of a second org (to eyeball tenant isolation)
 --   admin@demo.test    platform super admin
+-- Discount approval PIN of owner@demo.test (sell screen): 2580
 
 -- ---------------------------------------------------------------------------
 -- Auth users (+ email identities so password sign-in works)
@@ -131,6 +132,11 @@ select pg_temp.seed_product('d4000000-0000-4000-8000-000000000003', 'بن مطح
 
 insert into public.customers (org_id, name, phone) values
   ('d1000000-0000-4000-8000-000000000001', 'محمد علي', '01001234567');
+
+-- Approval PIN for the demo owner (local only).
+insert into public.member_pins (member_id, org_id, pin_hash) values
+  ('d2000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000001',
+   extensions.crypt('2580', extensions.gen_salt('bf', 8)));
 
 -- ---------------------------------------------------------------------------
 -- Second org, to check isolation by hand

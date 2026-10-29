@@ -146,3 +146,38 @@ describe("validateRows", () => {
     expect(rows.filter((r) => r.errors.length > 0)).toEqual([]);
   });
 });
+
+describe("scale PLU (product form)", () => {
+  it("normalises leading zeros and only allows weight items", async () => {
+    const { parseVariant } = await import("@/features/catalog/variant-rules");
+    expect(parseVariant({ sellBy: "weight", pricePerKg: "48", scalePlu: "00123" }).value?.scale_plu).toBe("123");
+    expect(parseVariant({ sellBy: "weight", pricePerKg: "48", scalePlu: "0" }).errors.scalePlu).toBe("pluInvalid");
+    expect(parseVariant({ sellBy: "weight", pricePerKg: "48", scalePlu: "1234567" }).errors.scalePlu).toBe("pluInvalid");
+    expect(parseVariant({ sellBy: "unit", price: "10", scalePlu: "5" }).errors.scalePlu).toBe("pluWeightOnly");
+    expect(parseVariant({ sellBy: "weight", pricePerKg: "48" }).value?.scale_plu).toBeNull();
+  });
+});
+
+describe("scale PLU import column", () => {
+  it("is part of the template, parser and export column list", async () => {
+    const { PRODUCT_COLUMNS, COLUMN_HELP } = await import("@/features/import-export/columns");
+    expect(PRODUCT_COLUMNS).toContain("scale_plu");
+    expect(COLUMN_HELP.map(([c]) => c)).toContain("scale_plu");
+  });
+
+  it("validates PLUs: weight only, 1–6 digits, unique in the file as numbers", async () => {
+    const { validateRows } = await import("@/features/import-export/validate");
+    const { rows } = validateRows([
+      { row: 2, cells: { name_ar: "لوز", sell_by: "weight", price_per_kg: "480", scale_plu: "0101" } },
+      { row: 3, cells: { name_ar: "كاجو", sell_by: "weight", price_per_kg: "620", scale_plu: "101" } },
+      { row: 4, cells: { name_ar: "مياه", sell_by: "unit", price: "7", scale_plu: "5" } },
+      { row: 5, cells: { name_ar: "فستق", sell_by: "weight", price_per_kg: "950", scale_plu: "abc" } },
+      { row: 6, cells: { name_ar: "كمون", sell_by: "weight", price_per_kg: "300" } },
+    ]);
+    expect(rows[0].payload?.scale_plu).toBe("101");
+    expect(rows[1].errors).toContainEqual({ column: "scale_plu", key: "duplicateInFile", values: { row: "2" } });
+    expect(rows[2].errors).toContainEqual({ column: "scale_plu", key: "products.pluWeightOnly" });
+    expect(rows[3].errors).toContainEqual({ column: "scale_plu", key: "products.pluInvalid" });
+    expect(rows[4].payload?.scale_plu).toBeNull();
+  });
+});
