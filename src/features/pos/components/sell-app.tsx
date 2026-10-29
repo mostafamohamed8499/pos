@@ -1,0 +1,265 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { CloudOffIcon, MonitorSmartphoneIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { bootTill, requestPersistence, type BootResult } from "../offline/boot";
+import { deviceId as getDeviceId, posDb, type MemberRow, type TillKeyRow } from "../offline/db";
+import { useLive } from "../offline/hooks";
+import { forgetKeys, unlockedKey } from "../offline/identity";
+import { queueOpenShift } from "../offline/outbox";
+import { SyncEngine } from "../offline/sync-engine";
+import { TillContext, type Till } from "../offline/till-context";
+import { transport } from "../offline/transport";
+import type { PosContext } from "../types";
+import { LockScreen } from "./lock-screen";
+import { SellScreen } from "./sell-screen";
+import { OpenShiftCard } from "./setup";
+
+export type TillSession = { userId: string; name: string | null; canForce: boolean };
+
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "dev";
+
+/**
+ * The till of one register, working from its own database: boots (claim + pull when online),
+ * runs the sync engine, asks who is selling (PIN), opens a shift if needed, then sells.
+ */
+export function SellApp({ registerId, session }: { registerId: string; session: TillSession }) {
+  const t = useTranslations("pos.offline");
+  const db = useMemo(() => posDb(registerId), [registerId]);
+  const deviceId = useMemo(() => getDeviceId(), []);
+  const engine = useMemo(() => new SyncEngine(db, transport, { registerId, deviceId, appVersion: APP_VERSION }), [db, registerId, deviceId]);
+  const [boot, setBoot] = useState<BootResult | null>(null);
+  const [force, setForce] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [locked, setLocked] = useState(false);
+  const [, setUnlocks] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    void bootTill(db, transport, { registerId, deviceId, force }).then((r) => live && setBoot(r));
+    void requestPersistence(db);
+    return () => {
+      live = false;
+    };
+  }, [db, registerId, deviceId, force, attempt]);
+
+  // The engine runs only in this tab (TillGuard holds the register's lock), once booted. A device that
+  // lost its register (moved, deactivated) still sends what it sold: push only, no pull.
+  useEffect(() => {
+    if (!boot || boot.status === "needsOnline") return;
+    engine.start(30_000, { pushOnly: boot.status !== "ready" });
+    const wake = () => void engine.run();
+    const onVisible = () => document.visibilityState === "visible" && wake();
+    window.addEventListener("online", wake);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      engine.stop();
+      window.removeEventListener("online", wake);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [boot, engine]);
+
+  useEffect(() => () => forgetKeys(), []);
+
+  const config = useLive(() => db.config.get("register"), [db], undefined);
+  const loadedMembers = useLive<MemberRow[] | undefined>(() => db.members.toArray(), [db], undefined);
+  const tillKeys = useLive(() => db.tillKeys.toArray(), [db], [] as TillKeyRow[]);
+  // Owners/managers sign with the key enrolled on this till (their own keys are never pulled).
+  const members = (loadedMembers ?? []).map((m) => {
+    if (m.role === "cashier") return m;
+    const key = tillKeys.find((k) => k.memberId === m.memberId);
+    return { ...m, keyId: key?.keyId ?? null, wrapped: key?.wrapped ?? null };
+  });
+  const acting = useLive(() => db.session.get("acting"), [db], undefined);
+  const categories = useLive(
+    async () => (await db.categories.toArray()).filter((c) => c.isActive).sort((a, b) => a.sortOrder - b.sortOrder || a.nameAr.localeCompare(b.nameAr)),
+    [db],
+    [],
+  );
+
+  const sessionMember = members.find((m) => m.userId === session.userId) ?? null;
+  // A new sign-in starts with its own user, whoever was selling under the previous one.
+  const actingMember =
+    (acting?.sessionUserId === session.userId && members.find((m) => m.memberId === acting.memberId)) || sessionMember;
+  const lock = useCallback(() => {
+    forgetKeys();
+    setLocked(true);
+  }, []);
+
+  if (!boot) return <Centered busy text={t("starting")} />;
+  if (boot.status === "needsOnline") {
+    return (
+      <Message
+        icon={<CloudOffIcon className="size-5" />}
+        title={t("needsOnlineTitle")}
+        description={t("needsOnlineDescription")}
+        action={
+          <Button
+            onClick={() => {
+              setBoot(null);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            {t("retry")}
+          </Button>
+        }
+      />
+    );
+  }
+  if (boot.status === "unavailable") {
+    return (
+      <Message
+        icon={<MonitorSmartphoneIcon className="size-5" />}
+        title={t("unavailableTitle")}
+        description={t("unavailableDescription")}
+        action={
+          <Button asChild>
+            <Link href="/sell/setup">{t("chooseRegister")}</Link>
+          </Button>
+        }
+      />
+    );
+  }
+  if (boot.status === "inUse") {
+    return (
+      <Message
+        icon={<MonitorSmartphoneIcon className="size-5" />}
+        title={t("inUseTitle")}
+        description={t("inUseDescription", { pending: String(boot.pendingCount) })}
+        action={
+          <div className="flex flex-col gap-2">
+            {session.canForce ? (
+              <Button
+                onClick={() => {
+                  setBoot(null);
+                  setForce(true);
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                {t("moveHere")}
+              </Button>
+            ) : (
+              <p className="text-sm text-muted-foreground">{t("askManager")}</p>
+            )}
+            <Button variant="outline" asChild>
+              <Link href="/sell/setup">{t("chooseRegister")}</Link>
+            </Button>
+          </div>
+        }
+      />
+    );
+  }
+  if (!config || !loadedMembers) return <Centered busy text={t("starting")} />;
+  if (!sessionMember) {
+    return <Message icon={<MonitorSmartphoneIcon className="size-5" />} title={t("noAccessTitle")} description={t("noAccessDescription")} />;
+  }
+
+  const actor = actingMember ?? sessionMember;
+  // Every sale is signed: the member selling unlocks the till with their PIN after every page load
+  // (the signed-in user without a PIN sets one on the lock screen first).
+  const needsPin = !unlockedKey(actor.memberId);
+  if (locked || needsPin || (actor.memberId !== sessionMember.memberId && !unlockedKey(actor.memberId))) {
+    return (
+      <LockScreen
+        db={db}
+        registerId={registerId}
+        deviceId={deviceId}
+        members={members}
+        sessionMemberId={sessionMember.memberId}
+        initialMemberId={locked ? null : actor.memberId}
+        storeName={config.store.name}
+        registerName={config.register.name}
+        onPinSet={() => engine.kick(0)}
+        onUnlock={(m) => {
+          void db.session.put({ key: "acting", memberId: m.memberId, sessionUserId: session.userId, since: new Date().toISOString() });
+          setLocked(false);
+          setUnlocks((n) => n + 1);
+        }}
+      />
+    );
+  }
+
+  const till: Till = {
+    db,
+    engine,
+    config,
+    deviceId,
+    members,
+    sessionMemberId: sessionMember.memberId,
+    actor: { memberId: actor.memberId, userId: actor.userId, name: actor.name, role: actor.role },
+    lock,
+  };
+
+  if (!config.shift) {
+    return (
+      <TillContext.Provider value={till}>
+        <OpenShiftCard
+          registerName={config.register.name}
+          storeName={config.store.name}
+          onOpen={async (openingCash) => {
+            await queueOpenShift(db, registerId, openingCash, actor.name);
+            engine.kick();
+          }}
+        />
+      </TillContext.Provider>
+    );
+  }
+
+  const pos: PosContext = {
+    orgId: config.org.id,
+    orgName: config.org.name,
+    role: actor.role,
+    store: {
+      id: config.store.id,
+      name: config.store.name,
+      code: config.store.code,
+      phone: config.store.phone,
+      address: config.store.address,
+      receiptHeader: config.store.receiptHeader,
+      receiptFooter: config.store.receiptFooter,
+      scaleFormat: config.store.scaleFormat,
+    },
+    register: { id: config.register.id, name: config.register.name, code: config.register.code },
+    shift: { id: config.shift.id, openedAt: config.shift.openedAt, openedByName: config.shift.openedByName },
+    user: { id: actor.userId, memberId: actor.memberId, name: actor.name },
+    maxCashierDiscountBp: config.org.maxCashierDiscountBp,
+    pricesIncludeTax: config.org.pricesIncludeTax,
+    categories: categories.map((c) => ({ id: c.id, nameAr: c.nameAr, nameEn: c.nameEn })),
+  };
+
+  return (
+    <TillContext.Provider value={till}>
+      {/* Remount on seller or shift change: the open cart belongs to the member selling. */}
+      <SellScreen key={`${actor.memberId}:${config.shift.id}`} pos={pos} />
+    </TillContext.Provider>
+  );
+}
+
+function Centered({ text, busy }: { text: string; busy?: boolean }) {
+  return (
+    <div className="flex h-dvh items-center justify-center text-sm text-muted-foreground" aria-busy={busy}>
+      {text}
+    </div>
+  );
+}
+
+function Message({ icon, title, description, action }: { icon: React.ReactNode; title: string; description: string; action?: React.ReactNode }) {
+  return (
+    <div className="flex h-dvh items-center justify-center p-4">
+      <Card className="w-full max-w-md" role="alert">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            {icon}
+            {title}
+          </CardTitle>
+          <CardDescription>{description}</CardDescription>
+        </CardHeader>
+        {action && <CardContent>{action}</CardContent>}
+      </Card>
+    </div>
+  );
+}

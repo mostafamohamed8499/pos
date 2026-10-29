@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { cartReducer, emptyCart, priceCart, type Cart } from "@/features/pos/cart/cart-reducer";
-import type { OrderForReceipt } from "@/features/pos/api";
+import type { SaleRow } from "@/features/pos/offline/db";
 import { errorKey } from "@/features/pos/format";
 import { addTender, changeDue, MAX_CASH_OVER, remainingDue } from "@/features/pos/payments";
-import { receiptFromOrder } from "@/features/pos/receipt/receipt-data";
+import { receiptFromSale } from "@/features/pos/receipt/receipt-data";
 import { createScanDetector } from "@/features/pos/scanner";
 import type { PosVariant } from "@/features/pos/types";
+
+const AP = { approverMemberId: "member-m", keyId: "key-1", amount: 500, proof: "ab" };
 
 const variant = (over: Partial<PosVariant>): PosVariant => ({
   variantId: "v1", productId: "p1", nameAr: "بيبسي", nameEn: "Pepsi", variantNameAr: null, variantNameEn: null,
@@ -16,7 +18,7 @@ const pepsi = variant({});
 const almond = variant({ variantId: "v2", nameAr: "لوز", sellBy: "weight", unitPrice: 48000 });
 
 describe("cartReducer", () => {
-  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z", { id: "user-a", name: "Mona" });
+  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z", { id: "user-a", memberId: "member-a", name: "Mona" });
 
   it("merges taps on the same unit item", () => {
     let c = cartReducer(start, { type: "add", variant: pepsi, quantity: 1, key: "a" });
@@ -51,13 +53,13 @@ describe("cartReducer", () => {
 
   it("clears the approval whenever discounts or lines change", () => {
     let c: Cart = cartReducer(start, { type: "add", variant: pepsi, quantity: 10, key: "a" });
-    c = cartReducer(c, { type: "setApproval", approvalId: "ap" });
+    c = cartReducer(c, { type: "setApproval", approval: AP });
     c = cartReducer(c, { type: "setOrderDiscount", discount: { kind: "percent", value: 2000 } });
-    expect(c.approvalId).toBeNull();
+    expect(c.approval).toBeNull();
     expect(priceCart(c, true)).toMatchObject({ subtotal: 10000, discountTotal: 2000, total: 8000 });
-    c = cartReducer(c, { type: "setApproval", approvalId: "ap" });
+    c = cartReducer(c, { type: "setApproval", approval: AP });
     c = cartReducer(c, { type: "setCustomer", customer: { id: "c", name: "x", phone: null } });
-    expect(c.approvalId).toBe("ap");
+    expect(c.approval).toBe(AP);
   });
 
   it("clear starts a new sale with a new key", () => {
@@ -112,7 +114,7 @@ describe("scan detector", () => {
 });
 
 describe("review regressions", () => {
-  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z", { id: "user-a", name: "Mona" });
+  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z", { id: "user-a", memberId: "member-a", name: "Mona" });
 
   it("re-derives the grams of a price label when the price per kg changes", () => {
     const cumin = variant({ variantId: "v4", sellBy: "weight", unitPrice: 4004 });
@@ -124,9 +126,9 @@ describe("review regressions", () => {
 
   it("rekey keeps the cart under a new key and drops the approval", () => {
     let c = cartReducer(start, { type: "add", variant: pepsi, quantity: 2, key: "a" });
-    c = cartReducer(c, { type: "setApproval", approvalId: "ap" });
+    c = cartReducer(c, { type: "setApproval", approval: AP });
     c = cartReducer(c, { type: "rekey", clientUuid: "uuid-9" });
-    expect(c).toMatchObject({ clientUuid: "uuid-9", approvalId: null });
+    expect(c).toMatchObject({ clientUuid: "uuid-9", approval: null });
     expect(c.lines).toHaveLength(1);
   });
 
@@ -143,25 +145,34 @@ describe("review regressions", () => {
   });
 });
 
-describe("receiptFromOrder", () => {
-  const order = (over: Partial<OrderForReceipt>): OrderForReceipt =>
-    ({
-      id: "o", receipt_number: "MAIN-R1-000001", status: "completed", subtotal: 1140, discount_total: 0, tax_total: 140,
-      total: 1140, paid_total: 1140, change_due: 0, completed_at: null, created_by: "u", customer: null, register: null,
-      order_items: [{ name_ar: "بن", name_en: null, sell_by: "unit", quantity: 1, unit_price: 1140, discount_amount: 0, tax_amount: 140, line_total: 1140, sort_order: 0 }],
-      payments: [], sellerName: null, ...over,
-    }) as OrderForReceipt;
+describe("receiptFromSale", () => {
   const store = { name: "S", phone: null, address: null, receiptHeader: null, receiptFooter: null };
+  const sale = (pricesIncludeTax: boolean): SaleRow => {
+    const cart = emptyCart("c", "2026-10-30T10:00:00Z", { id: "u", memberId: "m", name: "Mona" });
+    cart.lines.push({ key: "k", variant: variant({ unitPrice: 1140, taxRateBp: 1400 }), quantity: 1, discount: null, scale: null });
+    const priced = priceCart(cart, pricesIncludeTax);
+    return {
+      clientUuid: "c", receiptNumber: "MAIN-R1-000001", receiptSeq: 1, createdAt: "2026-10-30T10:00:00Z", sellerMemberId: "m",
+      sellerName: "Mona", cart, payments: [], subtotal: priced.subtotal, discountTotal: priced.discountTotal, taxTotal: priced.taxTotal,
+      total: priced.total, changeDue: 0, pricesIncludeTax, stock: [], syncStatus: "pending",
+    };
+  };
 
   it("shows the line price as charged when VAT is included", () => {
-    expect(receiptFromOrder(order({}), store, "Org", "ar").lines[0].gross).toBe(1140);
+    const r = receiptFromSale(sale(true), store, "Org", "R1", "ar");
+    expect(r.lines[0]).toMatchObject({ gross: 1140, lineTotal: 1140 });
+    expect(r).toMatchObject({ total: 1140, taxTotal: 140, receiptNumber: "MAIN-R1-000001", sellerName: "Mona" });
   });
 
   it("shows the pre-tax price when VAT was added on top", () => {
-    const o = order({
-      total: 1300, paid_total: 1300, tax_total: 160,
-      order_items: [{ name_ar: "بن", name_en: null, sell_by: "unit", quantity: 1, unit_price: 1140, discount_amount: 0, tax_amount: 160, line_total: 1300, sort_order: 0 }],
-    });
-    expect(receiptFromOrder(o, store, "Org", "ar").lines[0].gross).toBe(1140);
+    const r = receiptFromSale(sale(false), store, "Org", "R1", "ar");
+    expect(r.lines[0]).toMatchObject({ gross: 1140, lineTotal: 1300 });
+    expect(r.total).toBe(1300);
+  });
+
+  it("prints the server's number when the sale was renumbered after a takeover", () => {
+    expect(receiptFromSale({ ...sale(true), serverReceiptNumber: "MAIN-R1-000001/2" }, store, "Org", "R1", "ar").receiptNumber).toBe(
+      "MAIN-R1-000001/2",
+    );
   });
 });

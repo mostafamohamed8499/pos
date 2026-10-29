@@ -27,14 +27,14 @@ isOneToOne: false
                   ]
                 },"categories": {
                   Row: {
-                    "created_at": string,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"org_id": string,"parent_id": string | null,"sort_order": number,"updated_at": string
+                    "created_at": string,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"org_id": string,"parent_id": string | null,"sort_order": number,"sync_xid": unknown,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"org_id": string,"parent_id"?: string | null,"sort_order"?: number,"updated_at"?: string
+                    "created_at"?: string,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"org_id": string,"parent_id"?: string | null,"sort_order"?: number,"sync_xid"?: unknown,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"org_id"?: string,"parent_id"?: string | null,"sort_order"?: number,"updated_at"?: string
+                    "created_at"?: string,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"org_id"?: string,"parent_id"?: string | null,"sort_order"?: number,"sync_xid"?: unknown,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -53,14 +53,14 @@ isOneToOne: false
                   ]
                 },"customers": {
                   Row: {
-                    "created_at": string,"email": string | null,"id": string,"is_active": boolean,"name": string,"notes": string | null,"org_id": string,"phone": string | null,"updated_at": string
+                    "created_at": string,"email": string | null,"id": string,"is_active": boolean,"name": string,"notes": string | null,"org_id": string,"phone": string | null,"sync_xid": unknown,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"org_id": string,"phone"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"org_id": string,"phone"?: string | null,"sync_xid"?: unknown,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"org_id"?: string,"phone"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"org_id"?: string,"phone"?: string | null,"sync_xid"?: unknown,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -91,16 +91,42 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
-                },"inventory_levels": {
+                },"held_orders": {
                   Row: {
-                    "on_hand": number,"org_id": string,"store_id": string,"updated_at": string,"variant_id": string
+                    "cart": NonNullable<Json>,"cart_uuid": string,"created_at": string,"org_id": string,"owner_member_id": string,"owner_user_id": string,"parked_at": string,"register_id": string,"status": string,"store_id": string,"sync_xid": unknown,"updated_at": string,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "on_hand"?: number,"org_id": string,"store_id": string,"updated_at"?: string,"variant_id": string
+                    "cart": NonNullable<Json>,"cart_uuid": string,"created_at"?: string,"org_id": string,"owner_member_id": string,"owner_user_id": string,"parked_at"?: string,"register_id": string,"status"?: string,"store_id": string,"sync_xid"?: unknown,"updated_at"?: string,"version"?: number
                   }
                   Update: {
-                    "on_hand"?: number,"org_id"?: string,"store_id"?: string,"updated_at"?: string,"variant_id"?: string
+                    "cart"?: NonNullable<Json>,"cart_uuid"?: string,"created_at"?: string,"org_id"?: string,"owner_member_id"?: string,"owner_user_id"?: string,"parked_at"?: string,"register_id"?: string,"status"?: string,"store_id"?: string,"sync_xid"?: unknown,"updated_at"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "held_orders_register_id_store_id_fkey"
+      columns: ["register_id","store_id"]
+isOneToOne: false
+      referencedRelation: "registers"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "held_orders_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"inventory_levels": {
+                  Row: {
+                    "on_hand": number,"org_id": string,"store_id": string,"sync_xid": unknown,"updated_at": string,"variant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "on_hand"?: number,"org_id": string,"store_id": string,"sync_xid"?: unknown,"updated_at"?: string,"variant_id": string
+                  }
+                  Update: {
+                    "on_hand"?: number,"org_id"?: string,"store_id"?: string,"sync_xid"?: unknown,"updated_at"?: string,"variant_id"?: string
                   }
                   Relationships: [
                     {
@@ -235,14 +261,14 @@ isOneToOne: false
                   ]
                 },"orders": {
                   Row: {
-                    "change_due": number,"client_created_at": string | null,"client_uuid": string,"completed_at": string | null,"created_at": string,"created_by": string,"customer_id": string | null,"discount_approved_by": string | null,"discount_total": number,"id": string,"note": string | null,"order_discount_amount": number,"org_id": string,"paid_total": number,"receipt_number": string,"receipt_seq": number | null,"register_id": string,"request_hash": string | null,"returned_total": number,"shift_id": string | null,"status": Database["public"]['Enums']["order_status"],"store_id": string,"subtotal": number,"tax_total": number,"total": number,"updated_at": string,"void_reason": string | null,"voided_at": string | null,"voided_by": string | null
+                    "change_due": number,"client_created_at": string | null,"client_uuid": string,"completed_at": string | null,"created_at": string,"created_by": string,"customer_id": string | null,"discount_approved_by": string | null,"discount_total": number,"id": string,"note": string | null,"order_discount_amount": number,"org_id": string,"paid_total": number,"receipt_dup": number,"receipt_number": string,"receipt_seq": number | null,"register_id": string,"request_hash": string | null,"returned_total": number,"shift_id": string | null,"sold_offline": boolean,"status": Database["public"]['Enums']["order_status"],"store_id": string,"subtotal": number,"synced_by": string | null,"tax_total": number,"total": number,"updated_at": string,"void_reason": string | null,"voided_at": string | null,"voided_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "change_due"?: number,"client_created_at"?: string | null,"client_uuid": string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string,"customer_id"?: string | null,"discount_approved_by"?: string | null,"discount_total"?: number,"id"?: string,"note"?: string | null,"order_discount_amount"?: number,"org_id": string,"paid_total"?: number,"receipt_number": string,"receipt_seq"?: number | null,"register_id": string,"request_hash"?: string | null,"returned_total"?: number,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["order_status"],"store_id": string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"updated_at"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                    "change_due"?: number,"client_created_at"?: string | null,"client_uuid": string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string,"customer_id"?: string | null,"discount_approved_by"?: string | null,"discount_total"?: number,"id"?: string,"note"?: string | null,"order_discount_amount"?: number,"org_id": string,"paid_total"?: number,"receipt_dup"?: number,"receipt_number": string,"receipt_seq"?: number | null,"register_id": string,"request_hash"?: string | null,"returned_total"?: number,"shift_id"?: string | null,"sold_offline"?: boolean,"status"?: Database["public"]['Enums']["order_status"],"store_id": string,"subtotal"?: number,"synced_by"?: string | null,"tax_total"?: number,"total"?: number,"updated_at"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
                   }
                   Update: {
-                    "change_due"?: number,"client_created_at"?: string | null,"client_uuid"?: string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string,"customer_id"?: string | null,"discount_approved_by"?: string | null,"discount_total"?: number,"id"?: string,"note"?: string | null,"order_discount_amount"?: number,"org_id"?: string,"paid_total"?: number,"receipt_number"?: string,"receipt_seq"?: number | null,"register_id"?: string,"request_hash"?: string | null,"returned_total"?: number,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["order_status"],"store_id"?: string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"updated_at"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                    "change_due"?: number,"client_created_at"?: string | null,"client_uuid"?: string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string,"customer_id"?: string | null,"discount_approved_by"?: string | null,"discount_total"?: number,"id"?: string,"note"?: string | null,"order_discount_amount"?: number,"org_id"?: string,"paid_total"?: number,"receipt_dup"?: number,"receipt_number"?: string,"receipt_seq"?: number | null,"register_id"?: string,"request_hash"?: string | null,"returned_total"?: number,"shift_id"?: string | null,"sold_offline"?: boolean,"status"?: Database["public"]['Enums']["order_status"],"store_id"?: string,"subtotal"?: number,"synced_by"?: string | null,"tax_total"?: number,"total"?: number,"updated_at"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -313,14 +339,14 @@ isOneToOne: false
                   ]
                 },"organizations": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"currency": string,"default_locale": string,"id": string,"max_cashier_discount_bp": number,"name": string,"prices_include_tax": boolean,"settings": NonNullable<Json>,"slug": string,"timezone": string,"updated_at": string
+                    "created_at": string,"created_by": string | null,"currency": string,"default_locale": string,"id": string,"max_cashier_discount_bp": number,"max_offline_approval_amount": number,"max_offline_approval_bp": number,"name": string,"prices_include_tax": boolean,"settings": NonNullable<Json>,"slug": string,"sync_alert_hours": number,"timezone": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_cashier_discount_bp"?: number,"name": string,"prices_include_tax"?: boolean,"settings"?: NonNullable<Json>,"slug": string,"timezone"?: string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_cashier_discount_bp"?: number,"max_offline_approval_amount"?: number,"max_offline_approval_bp"?: number,"name": string,"prices_include_tax"?: boolean,"settings"?: NonNullable<Json>,"slug": string,"sync_alert_hours"?: number,"timezone"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_cashier_discount_bp"?: number,"name"?: string,"prices_include_tax"?: boolean,"settings"?: NonNullable<Json>,"slug"?: string,"timezone"?: string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_cashier_discount_bp"?: number,"max_offline_approval_amount"?: number,"max_offline_approval_bp"?: number,"name"?: string,"prices_include_tax"?: boolean,"settings"?: NonNullable<Json>,"slug"?: string,"sync_alert_hours"?: number,"timezone"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -393,14 +419,14 @@ isOneToOne: false
                   ]
                 },"product_variants": {
                   Row: {
-                    "barcode": string | null,"cost": number | null,"created_at": string,"id": string,"is_active": boolean,"low_stock_threshold": number | null,"name_ar": string | null,"name_en": string | null,"org_id": string,"price": number | null,"price_per_kg": number | null,"product_id": string,"scale_plu": string | null,"sell_by": Database["public"]['Enums']["sell_by"],"sku": string | null,"sort_order": number,"track_inventory": boolean,"updated_at": string
+                    "barcode": string | null,"cost": number | null,"created_at": string,"id": string,"is_active": boolean,"low_stock_threshold": number | null,"name_ar": string | null,"name_en": string | null,"org_id": string,"price": number | null,"price_per_kg": number | null,"product_id": string,"scale_plu": string | null,"sell_by": Database["public"]['Enums']["sell_by"],"sku": string | null,"sort_order": number,"sync_xid": unknown,"track_inventory": boolean,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "barcode"?: string | null,"cost"?: number | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"low_stock_threshold"?: number | null,"name_ar"?: string | null,"name_en"?: string | null,"org_id": string,"price"?: number | null,"price_per_kg"?: number | null,"product_id": string,"scale_plu"?: string | null,"sell_by"?: Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"track_inventory"?: boolean,"updated_at"?: string
+                    "barcode"?: string | null,"cost"?: number | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"low_stock_threshold"?: number | null,"name_ar"?: string | null,"name_en"?: string | null,"org_id": string,"price"?: number | null,"price_per_kg"?: number | null,"product_id": string,"scale_plu"?: string | null,"sell_by"?: Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"sync_xid"?: unknown,"track_inventory"?: boolean,"updated_at"?: string
                   }
                   Update: {
-                    "barcode"?: string | null,"cost"?: number | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"low_stock_threshold"?: number | null,"name_ar"?: string | null,"name_en"?: string | null,"org_id"?: string,"price"?: number | null,"price_per_kg"?: number | null,"product_id"?: string,"scale_plu"?: string | null,"sell_by"?: Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"track_inventory"?: boolean,"updated_at"?: string
+                    "barcode"?: string | null,"cost"?: number | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"low_stock_threshold"?: number | null,"name_ar"?: string | null,"name_en"?: string | null,"org_id"?: string,"price"?: number | null,"price_per_kg"?: number | null,"product_id"?: string,"scale_plu"?: string | null,"sell_by"?: Database["public"]['Enums']["sell_by"],"sku"?: string | null,"sort_order"?: number,"sync_xid"?: unknown,"track_inventory"?: boolean,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -413,14 +439,14 @@ isOneToOne: false
                   ]
                 },"products": {
                   Row: {
-                    "category_id": string | null,"created_at": string,"description": string | null,"id": string,"image_path": string | null,"is_active": boolean,"name_ar": string,"name_en": string | null,"org_id": string,"search_text": string,"tax_rate_bp": number,"updated_at": string
+                    "category_id": string | null,"created_at": string,"description": string | null,"id": string,"image_path": string | null,"is_active": boolean,"name_ar": string,"name_en": string | null,"org_id": string,"search_text": string,"sync_xid": unknown,"tax_rate_bp": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id"?: string | null,"created_at"?: string,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"org_id": string,"search_text"?: string,"tax_rate_bp"?: number,"updated_at"?: string
+                    "category_id"?: string | null,"created_at"?: string,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"org_id": string,"search_text"?: string,"sync_xid"?: unknown,"tax_rate_bp"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "category_id"?: string | null,"created_at"?: string,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"org_id"?: string,"search_text"?: string,"tax_rate_bp"?: number,"updated_at"?: string
+                    "category_id"?: string | null,"created_at"?: string,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"org_id"?: string,"search_text"?: string,"sync_xid"?: unknown,"tax_rate_bp"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -471,6 +497,32 @@ isOneToOne: false
       referencedColumns: ["id","store_id"]
     },{
       foreignKeyName: "register_counters_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"register_devices": {
+                  Row: {
+                    "app_version": string | null,"claimed_at": string,"claimed_by": string,"device_id": string,"failed_count": number,"last_seen_at": string,"oldest_pending_at": string | null,"org_id": string,"pending_count": number,"register_id": string,"released_at": string | null,"store_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "app_version"?: string | null,"claimed_at"?: string,"claimed_by": string,"device_id": string,"failed_count"?: number,"last_seen_at"?: string,"oldest_pending_at"?: string | null,"org_id": string,"pending_count"?: number,"register_id": string,"released_at"?: string | null,"store_id": string
+                  }
+                  Update: {
+                    "app_version"?: string | null,"claimed_at"?: string,"claimed_by"?: string,"device_id"?: string,"failed_count"?: number,"last_seen_at"?: string,"oldest_pending_at"?: string | null,"org_id"?: string,"pending_count"?: number,"register_id"?: string,"released_at"?: string | null,"store_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "register_devices_register_id_store_id_fkey"
+      columns: ["register_id","store_id"]
+isOneToOne: false
+      referencedRelation: "registers"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "register_devices_store_id_org_id_fkey"
       columns: ["store_id","org_id"]
 isOneToOne: false
       referencedRelation: "stores"
@@ -645,6 +697,90 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"sync_failures": {
+                  Row: {
+                    "attempts": number,"client_uuid": string,"detail": string | null,"first_at": string,"hint": string | null,"kind": string,"last_at": string,"org_id": string,"payload": NonNullable<Json>,"register_id": string,"reported_by": string,"resolution": string | null,"resolution_note": string | null,"resolved_at": string | null,"resolved_by": string | null,"store_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempts"?: number,"client_uuid": string,"detail"?: string | null,"first_at"?: string,"hint"?: string | null,"kind"?: string,"last_at"?: string,"org_id": string,"payload": NonNullable<Json>,"register_id": string,"reported_by": string,"resolution"?: string | null,"resolution_note"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"store_id": string
+                  }
+                  Update: {
+                    "attempts"?: number,"client_uuid"?: string,"detail"?: string | null,"first_at"?: string,"hint"?: string | null,"kind"?: string,"last_at"?: string,"org_id"?: string,"payload"?: NonNullable<Json>,"register_id"?: string,"reported_by"?: string,"resolution"?: string | null,"resolution_note"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"store_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sync_failures_register_id_store_id_fkey"
+      columns: ["register_id","store_id"]
+isOneToOne: false
+      referencedRelation: "registers"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "sync_failures_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"sync_flags": {
+                  Row: {
+                    "created_at": string,"detail": NonNullable<Json>,"id": string,"kind": string,"order_id": string | null,"org_id": string,"register_id": string | null,"resolution_note": string | null,"resolved_at": string | null,"resolved_by": string | null,"store_id": string,"variant_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"detail"?: NonNullable<Json>,"id"?: string,"kind": string,"order_id"?: string | null,"org_id": string,"register_id"?: string | null,"resolution_note"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"store_id": string,"variant_id"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"detail"?: NonNullable<Json>,"id"?: string,"kind"?: string,"order_id"?: string | null,"org_id"?: string,"register_id"?: string | null,"resolution_note"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"store_id"?: string,"variant_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sync_flags_order_id_store_id_fkey"
+      columns: ["order_id","store_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "sync_flags_register_id_store_id_fkey"
+      columns: ["register_id","store_id"]
+isOneToOne: false
+      referencedRelation: "registers"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "sync_flags_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "sync_flags_variant_id_org_id_fkey"
+      columns: ["variant_id","org_id"]
+isOneToOne: false
+      referencedRelation: "product_variants"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"variant_price_history": {
+                  Row: {
+                    "id": number,"org_id": string,"price": number | null,"price_per_kg": number | null,"tax_rate_bp": number,"valid_from": string,"valid_to": string | null,"variant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: never,"org_id": string,"price"?: number | null,"price_per_kg"?: number | null,"tax_rate_bp": number,"valid_from"?: string,"valid_to"?: string | null,"variant_id": string
+                  }
+                  Update: {
+                    "id"?: never,"org_id"?: string,"price"?: number | null,"price_per_kg"?: number | null,"tax_rate_bp"?: number,"valid_from"?: string,"valid_to"?: string | null,"variant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "variant_price_history_variant_id_org_id_fkey"
+      columns: ["variant_id","org_id"]
+isOneToOne: false
+      referencedRelation: "product_variants"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 }
           }
           Views: {
@@ -664,17 +800,26 @@ isOneToOne: false
               "has_movements": boolean,"kind": string,"product_name_ar": string,"sell_by": Database["public"]['Enums']["sell_by"],"value": string,"variant_id": string
             }[]
                            },
+"claim_register":
+{ Args: { "p_device_id": string,"p_force"?: boolean,"p_register_id": string }; Returns: Json
+                           },
 "complete_order":
 { Args: { "p_order": Json }; Returns: Json
                            },
 "create_organization":
 { Args: { "p_locale"?: string,"p_org_name": string,"p_store_address"?: string,"p_store_name": string,"p_store_phone"?: string }; Returns: string
                            },
+"enroll_till_key":
+{ Args: { "p_device_id": string,"p_member_id": string,"p_pin": string,"p_register_id": string,"p_secret": string,"p_wrapped": Json }; Returns: Json
+                           },
 "import_products":
 { Args: { "p_rows": Json,"p_store_id": string }; Returns: Json
                            },
+"my_offline_key_status":
+{ Args: { "p_org_id": string }; Returns: Json
+                           },
 "open_shift":
-{ Args: { "p_client_uuid"?: string,"p_opening_cash": number,"p_register_id": string }; Returns: string
+{ Args: { "p_client_uuid"?: string,"p_opening_cash": number,"p_register_id": string,"p_shift_id"?: string }; Returns: string
                            },
 "pos_approvers":
 { Args: { "p_store_id": string }; Returns: {
@@ -686,16 +831,39 @@ isOneToOne: false
               "barcode": string,"category_id": string,"image_path": string,"low_stock_threshold": number,"name_ar": string,"name_en": string,"on_hand": number,"price": number,"price_per_kg": number,"product_id": string,"scale_grams": number,"scale_price": number,"sell_by": Database["public"]['Enums']["sell_by"],"sku": string,"tax_rate_bp": number,"track_inventory": boolean,"variant_id": string,"variant_name_ar": string,"variant_name_en": string
             }[]
                            },
+"pos_sync_pull":
+{ Args: { "p_after": Json,"p_limit"?: number,"p_register_id": string,"p_since": string,"p_upper": string }; Returns: Json
+                           },
 "pos_variants":
 { Args: { "p_category_id"?: string,"p_limit"?: number,"p_offset"?: number,"p_query"?: string,"p_store_id": string }; Returns: {
               "barcode": string,"category_id": string,"image_path": string,"low_stock_threshold": number,"name_ar": string,"name_en": string,"on_hand": number,"price": number,"price_per_kg": number,"product_id": string,"sell_by": Database["public"]['Enums']["sell_by"],"sku": string,"tax_rate_bp": number,"total_count": number,"track_inventory": boolean,"variant_id": string,"variant_name_ar": string,"variant_name_en": string
             }[]
                            },
+"register_heartbeat":
+{ Args: { "p_app_version": string,"p_device_id": string,"p_failed": number,"p_oldest_pending": string,"p_pending": number,"p_register_id": string }; Returns: Json
+                           },
+"register_sync_status":
+{ Args: { "p_org_id": string }; Returns: {
+              "failed_count": number,"last_seen_at": string,"oldest_pending_at": string,"open_failures": number,"open_flags": number,"pending_count": number,"register_code": string,"register_id": string,"register_name": string,"stale": boolean,"store_id": string,"store_name": string
+            }[]
+                           },
 "reorder_categories":
 { Args: { "p_ids": (string)[] }; Returns: undefined
                            },
+"report_sync_failure":
+{ Args: { "p_detail": string,"p_hint": string,"p_payload": Json }; Returns: undefined
+                           },
 "request_discount_approval":
 { Args: { "p_amount": number,"p_approver_member_id": string,"p_order_client_uuid": string,"p_pin": string,"p_store_id": string }; Returns: Json
+                           },
+"resolve_sync_item":
+{ Args: { "p_id": string,"p_kind": string,"p_note": string }; Returns: undefined
+                           },
+"retry_sync_failure":
+{ Args: { "p_client_uuid": string }; Returns: Json
+                           },
+"save_held_order":
+{ Args: { "p_req": Json }; Returns: Json
                            },
 "save_product":
 { Args: { "p_product": Json,"p_product_id": string,"p_variants": Json }; Returns: string
@@ -711,7 +879,10 @@ isOneToOne: false
             }[]
                            },
 "set_my_pin":
-{ Args: { "p_org_id": string,"p_pin": string }; Returns: undefined
+{ Args: { "p_org_id": string,"p_pin": string,"p_secret": string,"p_wrapped": Json }; Returns: string
+                           },
+"update_held_order":
+{ Args: { "p_action": string,"p_req": Json }; Returns: Json
                            },
 "variant_movements":
 { Args: { "p_before_seq"?: number,"p_limit"?: number,"p_store_id": string,"p_variant_id": string }; Returns: {

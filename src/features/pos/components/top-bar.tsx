@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowRightIcon, KeyboardIcon, LogOutIcon, PrinterIcon, ReceiptTextIcon, SettingsIcon } from "lucide-react";
+import { ArrowRightIcon, KeyboardIcon, LockIcon, PrinterIcon, ReceiptTextIcon, SettingsIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { LocaleSwitcher } from "@/components/layout/locale-switcher";
-import { signOut } from "@/features/auth/actions";
+import { SignOutButton } from "@/components/layout/sign-out-button";
 import type { Locale } from "@/i18n/config";
 import { formatDateTime } from "@/lib/format";
 import type { PosContext } from "../types";
+import { SyncIndicator } from "./sync-status";
 
 export function PosTopBar({
   pos,
@@ -18,18 +19,20 @@ export function PosTopBar({
   onHelp,
   autoPrint,
   onAutoPrint,
-  onSignOut,
+  onSync,
+  onLock,
 }: {
   pos: PosContext;
   onReceipts: () => void;
   onHelp: () => void;
   autoPrint: boolean;
   onAutoPrint: (value: boolean) => void;
-  /** Runs before sign-out (parks the open cart under its owner). */
-  onSignOut: () => void;
+  /** Opens the sync panel (also from the sign-out warning). */
+  onSync: () => void;
+  /** Locks the till for the next member (PIN). */
+  onLock: () => void;
 }) {
   const t = useTranslations("pos");
-  const tCommon = useTranslations("common");
   const locale = useLocale() as Locale;
   return (
     <header className="flex items-center gap-2 border-b px-2 py-1.5">
@@ -51,6 +54,11 @@ export function PosTopBar({
           })}
         </span>
       </div>
+      <SyncIndicator onOpen={onSync} />
+      <Button variant="ghost" size="sm" onClick={onLock}>
+        <LockIcon />
+        <span className="max-lg:sr-only">{t("lock.switchUser", { name: pos.user.name ?? "" })}</span>
+      </Button>
       <label className="flex items-center gap-1.5 text-sm max-sm:hidden">
         <PrinterIcon className="size-4 text-muted-foreground" />
         <span className="max-lg:sr-only">{t("autoPrint")}</span>
@@ -69,12 +77,7 @@ export function PosTopBar({
         </Link>
       </Button>
       <LocaleSwitcher />
-      <form action={signOut} onSubmit={onSignOut}>
-        <Button type="submit" variant="ghost" size="sm">
-          <LogOutIcon className="rtl:-scale-x-100" />
-          <span className="max-lg:sr-only">{tCommon("signOut")}</span>
-        </Button>
-      </form>
+      <SignOutButton labelClassName="max-lg:sr-only" onSyncNow={onSync} />
     </header>
   );
 }

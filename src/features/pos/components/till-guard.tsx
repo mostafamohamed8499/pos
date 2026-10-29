@@ -5,15 +5,14 @@ import { MonitorSmartphoneIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useRegisterLock } from "../register-lock";
-import type { PosContext } from "../types";
-import { SellScreen } from "./sell-screen";
+import { SellApp, type TillSession } from "./sell-app";
 
 /** Shows the sell screen only in the one tab that holds this register (see register-lock.ts). */
-export function TillGuard({ pos }: { pos: PosContext }) {
+export function TillGuard({ registerId, registerName, session }: { registerId: string; registerName: string; session: TillSession }) {
   const t = useTranslations("pos.tab");
-  const { state, takeOver } = useRegisterLock(pos.register.id);
+  const { state, takeOver } = useRegisterLock(registerId);
 
-  if (state === "active") return <SellScreen pos={pos} />;
+  if (state === "active") return <SellApp registerId={registerId} session={session} />;
   if (state === "checking") {
     return (
       <div className="flex h-dvh items-center justify-center text-sm text-muted-foreground" aria-busy>
@@ -31,7 +30,7 @@ export function TillGuard({ pos }: { pos: PosContext }) {
             {lost ? t("lostTitle") : t("busyTitle")}
           </CardTitle>
           <CardDescription>
-            {lost ? t("lostDescription", { register: pos.register.name }) : t("busyDescription", { register: pos.register.name })}
+            {lost ? t("lostDescription", { register: registerName }) : t("busyDescription", { register: registerName })}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-2">

@@ -107,7 +107,8 @@
     "stock": "Stock",
     "sell": "Sell",
     "settings": "Settings",
-    "posSettings": "Point of sale"
+    "posSettings": "Point of sale",
+    "sync": "Sync"
   },
   "store": {
     "switch": "Branch",
@@ -449,11 +450,16 @@
       "errors": {
         "wrong_pin": "Wrong PIN.",
         "locked": "This PIN is locked after wrong attempts. Try again in 15 minutes.",
-        "no_pin": "This manager has no PIN.",
         "not_approver": "This person can't approve in this branch.",
-        "network": "Couldn't connect, try again.",
-        "too_many_attempts": "Too many wrong attempts. Try again in an hour."
-      }
+        "blocked": "This PIN is blocked on this device after too many wrong attempts.",
+        "no_key": "This manager hasn't set a PIN for offline use.",
+        "no_pin": "This manager has no PIN.",
+        "too_many_attempts": "Too many wrong attempts. Try again in an hour.",
+        "not_enrolled": "This manager hasn't set up this till, and there's no connection. Approving needs the internet.",
+        "offline_cap": "The discount is above the offline approval limit. Approving needs the internet.",
+        "unexpected": "Something went wrong. Try again."
+      },
+      "noTillApprovers": "No owner or manager has set up this till. They do it from the \"Who is selling?\" screen while online."
     },
     "customer": {
       "title": "Customer",
@@ -536,6 +542,18 @@
         "code": "Code: capital letters and digits only (up to 10).",
         "codeTaken": "This code is already used in the branch.",
         "name": "Enter a name."
+      },
+      "switchBlocked": "This device has unsynced sales for this register. Open the till online until they're sent, then switch.",
+      "reset": {
+        "title": "Clear till data on this device",
+        "description": "Deletes the products and held orders saved on this device. Not possible while any sale is unsynced.",
+        "start": "Clear this device",
+        "typeToConfirm": "Type {word} to confirm",
+        "confirmWord": "CLEAR",
+        "confirm": "Clear now",
+        "cancel": "Cancel",
+        "blocked": "Can't clear: {count} changes not sent yet. Open the till online first.",
+        "done": "Till data cleared from this device."
       }
     },
     "shift": {
@@ -566,7 +584,16 @@
       "invalid_payload": "Invalid order data.",
       "network": "Couldn't confirm the sale because of the connection. Retry; it will never be recorded twice.",
       "replay_mismatch": "This order was already sold (the connection dropped before the confirmation). Here is its receipt; check the cart before selling again.",
-      "unexpected": "The sale failed with an unexpected error."
+      "unexpected": "The sale failed with an unexpected error.",
+      "storage_failed": "Couldn't save on this device (storage full or blocked). Nothing was recorded.",
+      "price_unknown": "Unknown price for this item.",
+      "bad_proof": "The staff signature isn't valid.",
+      "conflict": "The held order was changed on another device.",
+      "not_owner": "The held order belongs to someone else.",
+      "gone": "The held order no longer exists.",
+      "customer_rejected": "The server didn't accept the customer.",
+      "unknown_device": "This device isn't registered on this register.",
+      "too_many": "Too many waiting items on this register."
     },
     "scanIgnored": "Scan ignored during payment.",
     "tab": {
@@ -577,7 +604,79 @@
       "lostDescription": "{register} was opened in another tab. The current order is saved and shows up there.",
       "useHere": "Use here instead",
       "useHereHint": "The other tab stops selling and the saved cart moves here."
-    }
+    },
+    "offline": {
+      "starting": "Starting the till…",
+      "needsOnlineTitle": "Connect once to set up",
+      "needsOnlineDescription": "This till isn't ready to work offline yet. Connect to the internet once to download products and settings.",
+      "retry": "Try again",
+      "unavailableTitle": "This register isn't available",
+      "unavailableDescription": "The register or branch is inactive, or you no longer have access to it.",
+      "chooseRegister": "Choose another register",
+      "inUseTitle": "This register is in use on another device",
+      "inUseDescription": "Another device sells on this register and has {pending} sales not synced yet. Moving it here can repeat receipt numbers.",
+      "moveHere": "Move the register to this device",
+      "askManager": "Ask an owner or manager to move the register to this device.",
+      "noAccessTitle": "No access to this branch",
+      "noAccessDescription": "Your account is no longer on this branch's staff. Ask the owner to add you."
+    },
+    "lock": {
+      "title": "Who is selling?",
+      "description": "{store} · {register}. Pick your name and enter your PIN.",
+      "noMembers": "No one has a PIN on this till yet. Set a PIN in POS settings.",
+      "who": "Staff member",
+      "pin": "PIN",
+      "unlock": "Continue",
+      "switchUser": "Switch user",
+      "errors": {
+        "wrong_pin": "Wrong PIN.",
+        "locked": "This PIN is locked for now after wrong attempts.",
+        "lockedUntil": "This PIN is locked. Try again at {time}.",
+        "blocked": "This PIN is blocked on this device after too many wrong attempts. Set a new PIN in settings.",
+        "no_key": "This person hasn't set a PIN for offline use.",
+        "weak_pin": "Weak PIN: avoid repeated or sequential digits.",
+        "offline": "No connection. Set the PIN when the internet is back.",
+        "pin_too_short": "An owner or manager needs a 6-digit PIN to set up a till. Change it in POS settings."
+      },
+      "setPinTitle": "Set your PIN",
+      "setPinDescription": "A PIN (4 to 6 digits) is needed to sell on this till and switch users offline. This needs the internet.",
+      "setPin": "Save PIN",
+      "enrollTitle": "Set up this till",
+      "enrollDescription": "Enter your PIN once while online. You can then open this till and approve on it without internet. Your key never goes to any other device.",
+      "enroll": "Set up this till"
+    },
+    "sync": {
+      "title": "Sync",
+      "online": "Online",
+      "offline": "Offline",
+      "syncing": "Syncing",
+      "issues": "Sync issues",
+      "onlineDescription": "Sales are saved on this device first, then sent to the server.",
+      "offlineDescription": "No connection. Keep selling as usual: everything is saved on this device and sent when the connection is back.",
+      "lastSync": "Last sync: {time}",
+      "authExpired": "Your session expired. Selling continues, but syncing waits until you sign in again.",
+      "evicted": "This register was moved to another device. What's saved here will still be sent, but don't sell on both devices.",
+      "notPersisted": "The browser didn't allow persistent storage. Don't clear browser data, and stay online so sales are sent quickly.",
+      "syncNow": "Sync now",
+      "allSynced": "Everything is synced.",
+      "openTill": "Open the till",
+      "kinds": {
+        "sale": "Sale",
+        "open_shift": "Shift opened",
+        "customer": "New customer",
+        "held_save": "Held order",
+        "held_update": "Held order resumed or discarded"
+      },
+      "status": {
+        "pending": "Waiting",
+        "syncing": "Sending",
+        "done": "Done",
+        "failed": "Refused"
+      },
+      "signOutBlockedTitle": "You can't sign out yet",
+      "signOutBlockedDescription": "This device has {pending} changes not sent yet and {failed} refused. Sign out once they're sent, or they stay on this device only. Don't clear browser data."
+    },
+    "alreadySold": "This order was already sold ({number}). It wasn't recorded again."
   },
   "posSettings": {
     "title": "POS settings",
@@ -604,6 +703,58 @@
       "weakPin": "Weak PIN: use 4–6 digits, not repeated or in sequence."
     },
     "recommended": "(recommended)",
-    "priceNote": "Price labels: the price printed on the label is charged, even if the price per kg changed after printing. Weight labels always use the current price."
+    "priceNote": "Price labels: the price printed on the label is charged, even if the price per kg changed after printing. Weight labels always use the current price.",
+    "offlineKeyMissing": "Enter your PIN again (it can be the same one) to use it on the till offline."
+  },
+  "syncIssues": {
+    "title": "Sync",
+    "description": "How each register is doing, sales the server refused, and what needs a look after selling offline.",
+    "registers": {
+      "title": "Registers",
+      "empty": "No registers.",
+      "lastSeen": "Last seen {time}",
+      "never": "Not connected yet",
+      "pending": "{count} waiting",
+      "failed": "{count} refused",
+      "stale": "Not synced for a long time",
+      "healthy": "OK"
+    },
+    "failures": {
+      "title": "Refused sales",
+      "empty": "No refused sales.",
+      "attempts": "{count} attempts",
+      "retry": "Retry",
+      "retried": "Sale recorded: {receipt}",
+      "retryFailed": "Still refused: {reason}",
+      "dismiss": "Close with a note",
+      "dismissNote": "Note (required)",
+      "dismissed": "Closed"
+    },
+    "flags": {
+      "title": "To review",
+      "empty": "Nothing to review.",
+      "resolve": "Reviewed",
+      "kinds": {
+        "negative_stock": "Stock below zero after offline selling",
+        "price_differs": "Sold at an older price",
+        "inactive_item": "Archived item sold",
+        "inactive_customer": "Inactive customer",
+        "late_shift": "Sale on a closed shift",
+        "receipt_number_conflict": "Repeated receipt number",
+        "offline_approval": "Discount approved offline",
+        "member_inactive": "Sold by someone no longer active",
+        "revoked_key": "PIN changed after the sale"
+      }
+    },
+    "banner": {
+      "title": "Register not syncing",
+      "description": "{registers}: not synced for more than {hours} hours. Check its internet connection."
+    },
+    "receipt": "Receipt",
+    "register": "Register",
+    "total": "Total",
+    "reason": "Reason",
+    "when": "When",
+    "detail": "Details"
   }
 }

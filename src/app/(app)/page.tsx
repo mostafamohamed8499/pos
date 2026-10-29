@@ -1,6 +1,9 @@
+import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
+import { TriangleAlertIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { registerHealth, syncAlertHours } from "@/features/sync/queries";
 import { requireAppContext } from "@/lib/auth";
 import { formatNumber } from "@/lib/format";
 import { trialDaysLeft } from "@/lib/subscription";
@@ -12,6 +15,9 @@ export default async function HomePage() {
   const tRoles = await getTranslations("roles");
   const tSub = await getTranslations("subscription");
   const locale = await getLocale();
+  const tSync = await getTranslations("syncIssues");
+  // Owners/managers: registers that stopped syncing (offline too long, or holding old sales).
+  const stale = (await registerHealth(ctx)).filter((r) => r.stale);
 
   const daysLeft =
     ctx.subscription?.status === "trialing" && ctx.subscription.trialEndsAt
@@ -23,6 +29,19 @@ export default async function HomePage() {
       <h1 className="text-2xl font-semibold">
         {t("welcome", { name: ctx.user.fullName ?? ctx.user.email ?? "" })}
       </h1>
+
+      {stale.length > 0 && (
+        <Link href="/sync" role="alert" className="flex gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm hover:bg-destructive/15">
+          <TriangleAlertIcon className="mt-0.5 size-5 shrink-0 text-destructive" />
+          <span>
+            <span className="block font-semibold">{tSync("banner.title")}</span>
+            {tSync("banner.description", {
+              registers: stale.map((r) => `${r.storeName} · ${r.registerName}`).join("، "),
+              hours: formatNumber(await syncAlertHours(ctx), locale),
+            })}
+          </span>
+        </Link>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>

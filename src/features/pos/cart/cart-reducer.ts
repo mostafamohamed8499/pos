@@ -14,8 +14,16 @@ export type CartLine = {
   scale: { barcode: string; price: number | null } | null;
 };
 
-/** The signed-in user a cart belongs to. Only its owner sells it (others need a manager PIN to take it over). */
-export type CartOwner = { id: string; name: string | null };
+/** The member a cart belongs to (id = their user id). Only its owner sells it (others need a manager approval to take it over). */
+export type CartOwner = { id: string; memberId: string; name: string | null };
+
+/**
+ * An owner/manager approval of this cart's discounts: signed on the till with the approver's
+ * till key (works offline, capped by the org), or given by the server's PIN check online.
+ */
+export type CartApproval =
+  | { approverMemberId: string; amount: number; keyId: string; proof: string }
+  | { approverMemberId: string; amount: number; approvalId: string };
 
 export type Cart = {
   owner: CartOwner;
@@ -26,7 +34,7 @@ export type Cart = {
   customer: PosCustomer | null;
   note: string;
   /** Manager approval for this cart's discounts; cleared whenever discounts or lines change. */
-  approvalId: string | null;
+  approval: CartApproval | null;
   startedAt: string;
 };
 
@@ -38,7 +46,7 @@ export type CartAction =
   | { type: "setOrderDiscount"; discount: Discount | null }
   | { type: "setCustomer"; customer: PosCustomer | null }
   | { type: "setNote"; note: string }
-  | { type: "setApproval"; approvalId: string | null }
+  | { type: "setApproval"; approval: CartApproval | null }
   | { type: "updatePrices"; variants: PosVariant[] }
   | { type: "load"; cart: Cart }
   /** New idempotency key for the same cart (its old key already belongs to a completed sale). */
@@ -48,7 +56,7 @@ export type CartAction =
   | { type: "clear"; clientUuid: string; startedAt: string };
 
 export function emptyCart(clientUuid: string, startedAt: string, owner: CartOwner): Cart {
-  return { owner, clientUuid, lines: [], orderDiscount: null, customer: null, note: "", approvalId: null, startedAt };
+  return { owner, clientUuid, lines: [], orderDiscount: null, customer: null, note: "", approval: null, startedAt };
 }
 
 /** Price of a line before discounts. */
@@ -85,7 +93,7 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
         if (existing && validQuantity(existing, existing.quantity + action.quantity)) {
           return {
             ...cart,
-            approvalId: null,
+            approval: null,
             lines: cart.lines.map((l) =>
               l === existing ? { ...l, variant: action.variant, quantity: l.quantity + action.quantity } : l,
             ),
@@ -99,12 +107,12 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
         discount: null,
         scale: action.scale ?? null,
       };
-      return { ...cart, approvalId: null, lines: [...cart.lines, line] };
+      return { ...cart, approval: null, lines: [...cart.lines, line] };
     }
     case "setQuantity":
       return {
         ...cart,
-        approvalId: null,
+        approval: null,
         lines: cart.lines.map((l) =>
           l.key === action.key && !l.scale && validQuantity(l, action.quantity) ? { ...l, quantity: action.quantity } : l,
         ),
@@ -112,24 +120,24 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
     case "setLineDiscount":
       return {
         ...cart,
-        approvalId: null,
+        approval: null,
         lines: cart.lines.map((l) => (l.key === action.key ? { ...l, discount: action.discount } : l)),
       };
     case "remove":
-      return { ...cart, approvalId: null, lines: cart.lines.filter((l) => l.key !== action.key) };
+      return { ...cart, approval: null, lines: cart.lines.filter((l) => l.key !== action.key) };
     case "setOrderDiscount":
-      return { ...cart, approvalId: null, orderDiscount: action.discount };
+      return { ...cart, approval: null, orderDiscount: action.discount };
     case "setCustomer":
       return { ...cart, customer: action.customer };
     case "setNote":
       return { ...cart, note: action.note.slice(0, 500) };
     case "setApproval":
-      return { ...cart, approvalId: action.approvalId };
+      return { ...cart, approval: action.approval };
     case "updatePrices": {
       const byId = new Map(action.variants.map((v) => [v.variantId, v]));
       return {
         ...cart,
-        approvalId: null,
+        approval: null,
         lines: cart.lines.map((l) => {
           const v = byId.get(l.variant.variantId);
           if (!v) return l;
@@ -143,9 +151,9 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
     case "load":
       return action.cart;
     case "rekey":
-      return { ...cart, clientUuid: action.clientUuid, approvalId: null };
+      return { ...cart, clientUuid: action.clientUuid, approval: null };
     case "takeOver":
-      return { ...cart, owner: action.owner, approvalId: null };
+      return { ...cart, owner: action.owner, approval: null };
     case "clear":
       return emptyCart(action.clientUuid, action.startedAt, cart.owner);
   }

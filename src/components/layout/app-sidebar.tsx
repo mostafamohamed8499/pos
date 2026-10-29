@@ -4,17 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import {
-  BoxesIcon,
-  FolderTreeIcon,
-  HomeIcon,
-  PackageIcon,
-  SettingsIcon,
-  ShoppingCartIcon,
-  TriangleAlertIcon,
-  UploadIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { BoxesIcon, FolderTreeIcon, HomeIcon, PackageIcon, RefreshCwIcon, SettingsIcon, ShoppingCartIcon, TriangleAlertIcon, UploadIcon, type LucideIcon } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -78,7 +68,11 @@ export function AppSidebar({
     },
     {
       label: t("settings"),
-      items: [{ href: "/settings/pos", label: t("posSettings"), icon: SettingsIcon, editorOnly: true }],
+      items: [
+        { href: "/sync", label: t("sync"), icon: RefreshCwIcon, editorOnly: true },
+        // Every member sets their own PIN here; the rest of the page is for owners/managers.
+        { href: "/settings/pos", label: t("posSettings"), icon: SettingsIcon },
+      ],
     },
   ];
 

@@ -11,19 +11,25 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { isValidScaleFormat, type ScaleFormat } from "@/lib/scale-barcode";
 import { savePosSettings, setMyPin } from "../actions";
+import { createMemberKey } from "../offline/keys";
 
 export function PosSettingsForm({
   isOwner,
+  canEdit,
   maxDiscountBp,
   storeName,
   scaleFormat,
   hasPin,
+  hasOfflineKey,
 }: {
   isOwner: boolean;
+  canEdit: boolean;
   maxDiscountBp: number;
   storeName: string | null;
   scaleFormat: ScaleFormat;
   hasPin: boolean;
+  /** A PIN set before Phase 4 has no offline key: entering it again makes one. */
+  hasOfflineKey: boolean;
 }) {
   const t = useTranslations("posSettings");
   const tCommon = useTranslations("common");
@@ -97,6 +103,7 @@ export function PosSettingsForm({
         </Card>
       )}
 
+      {canEdit && (
       <Card>
         <CardHeader>
           <CardTitle>{t("scaleTitle", { store: storeName ?? "—" })}</CardTitle>
@@ -163,18 +170,28 @@ export function PosSettingsForm({
           </form>
         </CardContent>
       </Card>
+      )}
 
       <Card>
         <CardHeader>
           <CardTitle>{t("pinTitle")}</CardTitle>
           <CardDescription>{hasPin ? t("pinSet") : t("pinDescription")}</CardDescription>
+          {hasPin && !hasOfflineKey && (
+            <p role="note" className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+              {t("offlineKeyMissing")}
+            </p>
+          )}
         </CardHeader>
         <CardContent>
           <form
             className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
               e.preventDefault();
-              run(() => setMyPin(pin), () => setPin(""));
+              // The browser makes the member key; the PIN only wraps it (offline/keys.ts).
+              run(
+                async () => setMyPin({ pin, ...(await createMemberKey(pin)) }),
+                () => setPin(""),
+              );
             }}
           >
             <div className="flex flex-col gap-1.5">

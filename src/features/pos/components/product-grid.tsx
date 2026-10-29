@@ -11,8 +11,8 @@ import type { Locale } from "@/i18n/config";
 import { formatEgp } from "@/lib/money";
 import { formatQuantity } from "@/lib/quantity";
 import { cn } from "@/lib/utils";
-import { searchVariants, PAGE_SIZE } from "../api";
 import { variantLabel } from "../format";
+import { PAGE_SIZE } from "../offline/catalog";
 import type { PosCategory, PosVariant } from "../types";
 
 export type ProductGridHandle = { focusSearch: () => void; reload: () => void };
@@ -24,12 +24,13 @@ export type ProductGridHandle = { focusSearch: () => void; reload: () => void };
 export const ProductGrid = forwardRef<
   ProductGridHandle,
   {
-    storeId: string;
     categories: PosCategory[];
+    /** The till's local catalog search (offline/catalog.ts). */
+    search: (opts: { query?: string; categoryId?: string | null; offset?: number }) => Promise<{ items: PosVariant[]; total: number }>;
     onPick: (variant: PosVariant) => void;
     onSubmitQuery: (query: string, results: PosVariant[]) => Promise<boolean>;
   }
->(function ProductGrid({ storeId, categories, onPick, onSubmitQuery }, ref) {
+>(function ProductGrid({ categories, search, onPick, onSubmitQuery }, ref) {
   const t = useTranslations("pos");
   const locale = useLocale() as Locale;
   const searchRef = useRef<HTMLInputElement>(null);
@@ -61,18 +62,20 @@ export const ProductGrid = forwardRef<
 
   useEffect(() => {
     let live = true;
-    searchVariants(storeId, { query: debounced, categoryId: debounced ? null : categoryId })
+    search({ query: debounced, categoryId: debounced ? null : categoryId })
       .then((r) => live && setResult({ key: requestKey, items: r.items, total: r.total, failed: false }))
       .catch(() => live && setResult((prev) => ({ key: requestKey, items: prev?.items ?? [], total: prev?.total ?? 0, failed: true })));
     return () => {
       live = false;
     };
-  }, [storeId, debounced, categoryId, requestKey]);
+    // `search` reads the same local database every render; the request key decides when to re-run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debounced, categoryId, requestKey]);
 
   async function loadMore() {
     setLoadingMore(true);
     try {
-      const r = await searchVariants(storeId, { query: debounced, categoryId: debounced ? null : categoryId, offset: items.length });
+      const r = await search({ query: debounced, categoryId: debounced ? null : categoryId, offset: items.length });
       setResult((prev) => (prev && prev.key === requestKey ? { ...prev, items: [...prev.items, ...r.items] } : prev));
     } catch {
       setResult((prev) => (prev ? { ...prev, failed: true } : prev));
