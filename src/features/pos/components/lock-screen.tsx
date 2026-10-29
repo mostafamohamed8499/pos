@@ -85,6 +85,7 @@ export function LockScreen({
     if (noPin) {
       startTransition(async () => {
         if (!navigator.onLine) return setError({ reason: "offline" });
+        if (pin.length !== 6) return setError({ reason: "weak_pin" });
         const made = await createMemberKey(pin);
         const res = await setMyPin({ pin, ...made });
         setPin("");

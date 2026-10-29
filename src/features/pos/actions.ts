@@ -103,7 +103,7 @@ function percentToBp(input: string): number | null {
 }
 
 const pinSchema = z.object({
-  pin: z.string().regex(/^\d{4,6}$/),
+  pin: z.string().regex(/^\d{6}$/),
   secret: z.string().min(40).max(64),
   wrapped: z.object({ salt: z.string().max(64), iv: z.string().max(64), ct: z.string().max(200), iter: z.number().int().min(100_000) }),
 });

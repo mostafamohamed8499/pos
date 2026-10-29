@@ -634,12 +634,12 @@
         "lockedUntil": "This PIN is locked. Try again at {time}.",
         "blocked": "This PIN is blocked on this device after too many wrong attempts. Set a new PIN in settings.",
         "no_key": "This person hasn't set a PIN for offline use.",
-        "weak_pin": "Weak PIN: avoid repeated or sequential digits.",
+        "weak_pin": "Weak PIN: 6 digits, not repeated or in sequence.",
         "offline": "No connection. Set the PIN when the internet is back.",
         "pin_too_short": "An owner or manager needs a 6-digit PIN to set up a till. Change it in POS settings."
       },
       "setPinTitle": "Set your PIN",
-      "setPinDescription": "A PIN (4 to 6 digits) is needed to sell on this till and switch users offline. This needs the internet.",
+      "setPinDescription": "A 6-digit PIN is needed to sell on this till and switch users offline. This needs the internet.",
       "setPin": "Save PIN",
       "enrollTitle": "Set up this till",
       "enrollDescription": "Enter your PIN once while online. You can then open this till and approve on it without internet. Your key never goes to any other device.",
@@ -692,7 +692,7 @@
     "valuePrice": "Price in piasters",
     "layout": "Layout: {prefix} {plu} {value} + check digit",
     "pinTitle": "My approval PIN",
-    "pinDescription": "4 to 6 digits, used to approve cashier discounts.",
+    "pinDescription": "6 digits. Used to open the till, switch users and approve discounts.",
     "pinSet": "You have a PIN. You can change it here.",
     "pin": "PIN",
     "setPin": "Save PIN",
@@ -700,7 +700,7 @@
     "errors": {
       "percent": "Enter a percentage from 0 to 100.",
       "scaleFormat": "Invalid format: prefixes start with 2 (2–28, not 29) and must leave 4–6 digits for the value.",
-      "weakPin": "Weak PIN: use 4–6 digits, not repeated or in sequence."
+      "weakPin": "Weak PIN: 6 digits, not repeated or in sequence."
     },
     "recommended": "(recommended)",
     "priceNote": "Price labels: the price printed on the label is charged, even if the price per kg changed after printing. Weight labels always use the current price.",
@@ -756,5 +756,17 @@
     "reason": "Reason",
     "when": "When",
     "detail": "Details"
+  },
+  "changePin": {
+    "title": "Change your PIN",
+    "description": "PINs are now 6 digits for everyone. Choose a new 6-digit PIN to continue.",
+    "newPin": "New PIN (6 digits)",
+    "confirmPin": "Repeat it",
+    "save": "Save PIN",
+    "errors": {
+      "length": "A PIN is 6 digits.",
+      "mismatch": "The two PINs don't match.",
+      "weak": "Weak PIN: avoid repeated or sequential digits."
+    }
   }
 }
