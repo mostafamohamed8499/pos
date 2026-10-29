@@ -53,6 +53,8 @@ begin
     p_table, tests.org_column(p_table))
     into n using p_org;
   return n;
+exception when insufficient_privilege then
+  return 0; -- no UPDATE privilege at all: blocked too
 end;
 $$;
 
@@ -64,6 +66,8 @@ begin
     p_table, tests.org_column(p_table))
     into n using p_org;
   return n;
+exception when insufficient_privilege then
+  return 0; -- no DELETE privilege at all: blocked too
 end;
 $$;
 

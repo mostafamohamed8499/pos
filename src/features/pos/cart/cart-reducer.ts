@@ -1,4 +1,4 @@
-import { priceOrder, weightGross, type Discount, type PricedOrder } from "@/lib/pricing";
+import { gramsForPrice, priceOrder, weightGross, type Discount, type PricedOrder } from "@/lib/pricing";
 import type { PosCustomer, PosVariant } from "../types";
 
 // The cart is pure state: every change goes through this reducer, so it can be unit-tested,
@@ -37,6 +37,8 @@ export type CartAction =
   | { type: "setApproval"; approvalId: string | null }
   | { type: "updatePrices"; variants: PosVariant[] }
   | { type: "load"; cart: Cart }
+  /** New idempotency key for the same cart (its old key already belongs to a completed sale). */
+  | { type: "rekey"; clientUuid: string }
   | { type: "clear"; clientUuid: string; startedAt: string };
 
 export function emptyCart(clientUuid: string, startedAt: string): Cart {
@@ -124,12 +126,18 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
         approvalId: null,
         lines: cart.lines.map((l) => {
           const v = byId.get(l.variant.variantId);
-          return v ? { ...l, variant: v } : l;
+          if (!v) return l;
+          // A price label charges its printed price; its grams follow the current price per kg
+          // (the server derives them the same way).
+          if (l.scale?.price != null) return { ...l, variant: v, quantity: gramsForPrice(l.scale.price, v.unitPrice) };
+          return { ...l, variant: v };
         }),
       };
     }
     case "load":
       return action.cart;
+    case "rekey":
+      return { ...cart, clientUuid: action.clientUuid, approvalId: null };
     case "clear":
       return emptyCart(action.clientUuid, action.startedAt);
   }

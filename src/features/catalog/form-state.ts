@@ -15,6 +15,7 @@ export type VariantFormState = {
   sku: string;
   barcode: string;
   lowStock: string;
+  scalePlu: string;
   isActive: boolean;
 };
 
@@ -45,6 +46,7 @@ export function newVariant(sellBy: SellBy = "unit"): VariantFormState {
     sku: "",
     barcode: "",
     lowStock: "",
+    scalePlu: "",
     isActive: true,
   };
 }

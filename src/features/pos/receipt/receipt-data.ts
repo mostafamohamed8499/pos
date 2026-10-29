@@ -50,9 +50,11 @@ export function receiptFromOrder(
   order: OrderForReceipt,
   store: ReceiptStore,
   orgName: string,
-  pricesIncludeTax: boolean,
   locale: "ar" | "en",
 ): ReceiptData {
+  // Tax was added on top iff the total exceeds subtotal − discounts (read from the order,
+  // not today's org setting, so reprints of old receipts stay right).
+  const pricesIncludeTax = order.total === order.subtotal - order.discount_total;
   const lines = [...order.order_items]
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((i) => ({

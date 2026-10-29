@@ -53,6 +53,7 @@ function ApprovalForm({
 }) {
   const t = useTranslations("pos.approval");
   const tPos = useTranslations("pos");
+  const tRoles = useTranslations("roles");
   const locale = useLocale() as Locale;
   const [approvers, setApprovers] = useState<Approver[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -81,7 +82,7 @@ function ApprovalForm({
       const res = await requestApproval({ storeId, clientUuid, approverMemberId: selected, pin, amount });
       if (res.ok) return onApproved(res.approvalId);
       setPin("");
-      setError(["wrong_pin", "locked", "no_pin", "not_approver"].includes(res.reason) ? res.reason : "network");
+      setError(["wrong_pin", "locked", "no_pin", "not_approver", "too_many_attempts"].includes(res.reason) ? res.reason : "network");
     });
   }
 
@@ -120,7 +121,7 @@ function ApprovalForm({
                 setError(null);
               }}
             >
-              {a.name}
+              {a.name ?? tRoles(a.role)}
             </Button>
           ))}
         </div>

@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { Locale } from "@/i18n/config";
+import { formatNumber } from "@/lib/format";
 import { formatEgp, parseEgp } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { addTender, changeDue, remainingDue, PAYMENT_METHODS, type PaymentMethod, type TenderLine } from "../payments";
+import { addTender, changeDue, MAX_CASH_OVER, remainingDue, PAYMENT_METHODS, type PaymentMethod, type TenderLine } from "../payments";
 import { Keypad } from "./keypad";
 
 const ICONS: Record<PaymentMethod, LucideIcon> = {
@@ -74,10 +75,13 @@ function PaymentForm({
   const change = changeDue(payments);
   const done = due === 0;
 
+  /** Why addTender refused an amount. */
+  const refusal = (amount: number) => (method !== "cash" ? "overDue" : amount > due + MAX_CASH_OVER ? "tooMuch" : "amount");
+
   function add(amount = entered) {
     if (amount === null) return setError("amount");
     const next = addTender(total, payments, method, amount, crypto.randomUUID(), reference);
-    if (!next) return setError(method === "cash" ? "amount" : "overDue");
+    if (!next) return setError(refusal(amount));
     setError(null);
     setPayments(next);
     setReference("");
@@ -99,7 +103,7 @@ function PaymentForm({
     // Enter with an amount typed and nothing else to add: take it and finish if it covers the rest.
     if (entered === null) return setError("amount");
     const next = addTender(total, payments, method, entered, crypto.randomUUID(), reference);
-    if (!next) return setError(method === "cash" ? "amount" : "overDue");
+    if (!next) return setError(refusal(entered));
     setPayments(next);
     setError(null);
     if (remainingDue(total, next) === 0) onComplete(next);
@@ -164,7 +168,7 @@ function PaymentForm({
                 <div className="grid grid-cols-4 gap-2">
                   {quickCash(due).map((v) => (
                     <Button key={v} type="button" variant="secondary" className="h-11" onClick={() => add(v)}>
-                      {v === due ? t("exact") : formatEgp(v, locale)}
+                      {v === due ? t("exact") : formatNumber(v / 100, locale, { maximumFractionDigits: 2 })}
                     </Button>
                   ))}
                 </div>

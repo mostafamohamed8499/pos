@@ -668,5 +668,121 @@ select ok(not has_function_privilege('anon', 'public.request_discount_approval(u
 select ok(not has_function_privilege('anon', 'public.pos_variants(uuid, text, uuid, integer, integer)', 'execute'),
   'anon cannot read POS variants');
 
+-- ===========================================================================
+-- Review regressions (0013)
+-- ===========================================================================
+-- Receipt numbers: a device seq is bounded, and numbers are never truncated.
+select is(private.receipt_number('MAIN', 'R1', 42), 'MAIN-R1-000042', 'seq is padded to 6 digits');
+select is(private.receipt_number('MAIN', 'R1', 1000000), 'MAIN-R1-1000000', 'seq 1,000,000 is not truncated');
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is(tests.hint_of($$ select public.complete_order(tests.payload(gen_random_uuid(),
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":1000}]',
+    '[{"method":"cash","amount":1000}]', 1000, '{"receipt_seq":9223372036854775807}')) $$),
+  'invalid_payload', 'a huge device seq is refused');
+select is(tests.hint_of($$ select public.complete_order(tests.payload(gen_random_uuid(),
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":1000}]',
+    '[{"method":"cash","amount":1000}]', 1000, '{"receipt_seq":20000}')) $$),
+  'invalid_payload', 'a device seq more than 10,000 ahead of the counter is refused');
+select is(tests.hint_of($$ select public.complete_order(tests.payload(gen_random_uuid(),
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":1000}]',
+    '[{"method":"cash","amount":1000}]', 1000, '{"receipt_seq":"60"}')) $$),
+  'invalid_payload', 'a device seq must be a JSON number');
+
+-- A key reused for a different cart is refused (no silent replay of the old sale).
+select is(tests.hint_of($$ select public.complete_order(tests.payload('c0000000-0000-4000-8000-000000000001',
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000001","quantity":250,"unit_price":48000},
+      {"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":4,"unit_price":1000},
+      {"variant_id":"a5000000-0000-0000-0000-000000000003","quantity":1,"unit_price":250}]',
+    '[{"method":"cash","amount":16250}]', 16250)) $$),
+  'replay_mismatch', 'an edited cart replaying a completed key is refused');
+select is(public.complete_order(tests.payload('c0000000-0000-4000-8000-000000000001',
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000001","quantity":250,"unit_price":48000},
+      {"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":3,"unit_price":1000},
+      {"variant_id":"a5000000-0000-0000-0000-000000000003","quantity":1,"unit_price":250}]',
+    '[{"method":"card","amount":15250}]', 15250)) ->> 'replayed', 'true',
+  'the same goods with different tenders still replay (payments were already recorded)');
+
+-- Device time is kept only when plausible.
+select is(public.complete_order(tests.payload('c0000000-0000-4000-8000-0000000000f1',
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":1000}]',
+    '[{"method":"cash","amount":1000}]', 1000, '{"client_created_at":"2020-01-01T00:00:00Z"}')) ->> 'replayed', 'false',
+  'a sale with an implausible device time still completes');
+select tests.logout();
+select is((select client_created_at from public.orders where client_uuid = 'c0000000-0000-4000-8000-0000000000f1'),
+  null::timestamptz, '... but the device time is dropped');
+
+-- Completed sales are immutable through the API, even for owners and managers.
+select tests.login_as('44444444-4444-4444-4444-444444444444');
+select is(tests.update_count('orders', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), 0::bigint, 'manager cannot edit orders');
+select is(tests.update_count('order_items', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), 0::bigint, 'manager cannot edit order lines');
+select is(tests.update_count('payments', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), 0::bigint, 'manager cannot edit payments');
+select tests.logout();
+select tests.login_as('11111111-1111-1111-1111-111111111111');
+select is(tests.update_count('orders', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), 0::bigint, 'owner cannot edit orders');
+select tests.logout();
+
+-- Approvers are listed by name or role, never by email.
+update public.profiles set full_name = null where id = '11111111-1111-1111-1111-111111111111';
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select results_eq($$ select full_name, role::text from public.pos_approvers('a1000000-0000-0000-0000-000000000001')
+    where member_id = 'a0000000-0000-0000-0000-0000000000a1' $$,
+  $$ values (null::text, 'owner') $$, 'an approver without a name is shown by role (no email)');
+
+-- PIN throttling: the cashier has 6 failures this hour; 4 more hit the per-requester cap.
+select is(public.request_discount_approval('a1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+    'a0000000-0000-0000-0000-0000000000a1', '0000', 100) ->> 'reason', 'wrong_pin', 'failure 7');
+select is(public.request_discount_approval('a1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+    'a0000000-0000-0000-0000-0000000000a1', '0000', 100) ->> 'reason', 'wrong_pin', 'failure 8');
+select is(public.request_discount_approval('a1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+    'a0000000-0000-0000-0000-0000000000a1', '0000', 100) ->> 'reason', 'wrong_pin', 'failure 9');
+select is(public.request_discount_approval('a1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+    'a0000000-0000-0000-0000-0000000000a1', '0000', 100) ->> 'reason', 'wrong_pin', 'failure 10');
+select is(public.request_discount_approval('a1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+    'a0000000-0000-0000-0000-0000000000a1', '2580', 100) ->> 'reason', 'too_many_attempts',
+  'after 10 wrong PINs in an hour the cashier is refused, even with the right PIN');
+select tests.logout();
+select is((select count(*) from public.audit_log where action = 'pin.failed'
+           and actor_id = '33333333-3333-3333-3333-333333333333'), 10::bigint, 'every wrong PIN is audited');
+select is((select failed_attempts from public.member_pins where member_id = 'a0000000-0000-0000-0000-0000000000a1'),
+  4, 'the owner''s PIN is not locked by those 4');
+
+-- The lock grows with failures instead of resetting: 10 failures → 30 minutes.
+update public.member_pins set failed_attempts = 5, locked_until = now() - interval '1 second'
+  where member_id = 'a0000000-0000-0000-0000-0000000000a4';
+select tests.login_as('11111111-1111-1111-1111-111111111111');
+select is(public.request_discount_approval('a1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+    'a0000000-0000-0000-0000-0000000000a4', '0000', 100) ->> 'reason', 'wrong_pin', 'failure 6 after the first lock');
+select is(public.request_discount_approval('a1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+    'a0000000-0000-0000-0000-0000000000a4', '0000', 100) ->> 'reason', 'wrong_pin', 'failure 7');
+select is(public.request_discount_approval('a1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+    'a0000000-0000-0000-0000-0000000000a4', '0000', 100) ->> 'reason', 'wrong_pin', 'failure 8');
+select is(public.request_discount_approval('a1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+    'a0000000-0000-0000-0000-0000000000a4', '0000', 100) ->> 'reason', 'wrong_pin', 'failure 9');
+select is(public.request_discount_approval('a1000000-0000-0000-0000-000000000001', gen_random_uuid(),
+    'a0000000-0000-0000-0000-0000000000a4', '0000', 100) ->> 'reason', 'locked', 'failure 10 locks again');
+select tests.logout();
+select ok((select locked_until > now() + interval '25 minutes' from public.member_pins
+           where member_id = 'a0000000-0000-0000-0000-0000000000a4'), 'the second lock lasts 30 minutes');
+
+-- Scale PLUs: saved by save_product, unique as numbers, archived variants don't match labels.
+select tests.login_as('11111111-1111-1111-1111-111111111111');
+select lives_ok($$ select public.save_product('ab000000-0000-0000-0000-000000000001',
+    '{"org_id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","name_ar":"لوز","category_id":"ac000000-0000-0000-0000-000000000001"}',
+    '[{"id":"a5000000-0000-0000-0000-000000000001","sell_by":"weight","price_per_kg":48000,"cost":38000,"scale_plu":"77"}]') $$,
+  'save_product saves a PLU');
+select is((select scale_plu from public.product_variants where id = 'a5000000-0000-0000-0000-000000000001'), '77', 'PLU stored');
+select lives_ok($$ select public.save_product('ab000000-0000-0000-0000-000000000001',
+    '{"org_id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","name_ar":"لوز","category_id":"ac000000-0000-0000-0000-000000000001"}',
+    '[{"id":"a5000000-0000-0000-0000-000000000001","sell_by":"weight","price_per_kg":48000,"cost":38000}]') $$,
+  'save_product without the key');
+select is((select scale_plu from public.product_variants where id = 'a5000000-0000-0000-0000-000000000001'), '77',
+  '... keeps the PLU');
+select throws_ok($$ update public.product_variants set scale_plu = '0123' where id = 'a5000000-0000-0000-0000-000000000001' $$,
+  '23505', null, '"0123" collides with PLU "123"');
+update public.product_variants set is_active = false where id = 'a5000000-0000-0000-0000-000000000004';
+select is_empty($$ select * from public.pos_find_code('a1000000-0000-0000-0000-000000000001', '2000123050003') $$,
+  'a label of an archived variant matches nothing');
+select tests.logout();
+
 select * from finish();
 rollback;

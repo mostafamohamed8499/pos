@@ -66,13 +66,16 @@ export async function findCode(storeId: string, code: string): Promise<CodeMatch
 /** Current prices of the cart's variants (after the server reported price_changed). */
 export async function refreshVariants(cart: Cart): Promise<PosVariant[]> {
   const ids = [...new Set(cart.lines.map((l) => l.variant.variantId))];
-  const { data, error } = await supabase().from("product_variants").select("id, price, price_per_kg").in("id", ids);
+  const { data, error } = await supabase()
+    .from("product_variants")
+    .select("id, price, price_per_kg, product:products!inner(tax_rate_bp)")
+    .in("id", ids);
   if (error) throw error;
   return cart.lines.flatMap((line) => {
     const row = data.find((r) => r.id === line.variant.variantId);
     if (!row) return [];
     const unitPrice = (line.variant.sellBy === "unit" ? row.price : row.price_per_kg) ?? 0;
-    return [{ ...line.variant, unitPrice }];
+    return [{ ...line.variant, unitPrice, taxRateBp: row.product.tax_rate_bp }];
   });
 }
 
@@ -89,8 +92,10 @@ export class SaleError extends Error {
   constructor(
     readonly hint: string | null,
     readonly detail: string | null,
+    /** Set when the server answered with an error: the outcome is known, unlike a network failure. */
+    readonly code: string | null = null,
   ) {
-    super(hint ?? "network");
+    super(hint ?? code ?? "network");
   }
 }
 
@@ -136,7 +141,8 @@ export async function completeOrder(payload: ReturnType<typeof salePayload>): Pr
   } catch {
     throw new SaleError(null, null);
   }
-  if (res.error) throw new SaleError(res.error.hint || null, res.error.details || null);
+  // supabase-js reports a failed fetch as an error with an empty code: that's "network".
+  if (res.error) throw new SaleError(res.error.hint || null, res.error.details || null, res.error.code || null);
   const r = res.data as { order_id: string; receipt_number: string; total: number; change_due: number; replayed: boolean };
   return {
     orderId: r.order_id,
@@ -147,12 +153,12 @@ export async function completeOrder(payload: ReturnType<typeof salePayload>): Pr
   };
 }
 
-export type Approver = { memberId: string; name: string; role: "owner" | "manager" | "cashier" };
+export type Approver = { memberId: string; name: string | null; role: "owner" | "manager" | "cashier" };
 
 export async function listApprovers(storeId: string): Promise<Approver[]> {
   const { data, error } = await supabase().rpc("pos_approvers", { p_store_id: storeId });
   if (error) throw error;
-  return data.map((r) => ({ memberId: r.member_id, name: r.full_name, role: r.role }));
+  return data.map((r) => ({ memberId: r.member_id, name: r.full_name as string | null, role: r.role }));
 }
 
 export async function requestApproval(input: {

@@ -67,6 +67,7 @@ const VARIANT_FIELD_TO_COLUMN: Record<keyof VariantErrors, ProductColumn> = {
   sku: "sku",
   barcode: "barcode",
   lowStock: "low_stock",
+  scalePlu: "sku", // not an import column (the import never sends a PLU)
 };
 
 export function validateRows(rows: RawRow[], missingColumns: ProductColumn[] = []): ValidationResult {

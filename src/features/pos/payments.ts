@@ -6,6 +6,9 @@ export type PaymentMethod = "cash" | "card" | "instapay" | "wallet";
 
 export const PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "instapay", "wallet"];
 
+/** Cash handed over may exceed what's due by at most 2,000 EGP. */
+export const MAX_CASH_OVER = 200_000;
+
 export type TenderLine = {
   clientUuid: string;
   method: PaymentMethod;
@@ -43,6 +46,8 @@ export function addTender(
   const due = remainingDue(total, payments);
   if (!Number.isSafeInteger(entered) || entered <= 0 || due <= 0) return null;
   if (method === "cash") {
+    // Guards against a scan or slip on the keypad turning into a huge "change".
+    if (entered > due + MAX_CASH_OVER) return null;
     const amount = Math.min(entered, due);
     return [...payments, { clientUuid, method, amount, tendered: entered, reference: null }];
   }

@@ -59,6 +59,14 @@ type Dialog =
 
 const newCart = () => emptyCart(crypto.randomUUID(), new Date().toISOString());
 
+function parseDetail(detail: string | null): { order_id?: string } | null {
+  try {
+    return detail ? (JSON.parse(detail) as { order_id?: string }) : null;
+  } catch {
+    return null;
+  }
+}
+
 function isEditable(el: Element | null) {
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement | null)?.isContentEditable;
 }
@@ -130,6 +138,10 @@ export function SellScreen({ pos }: { pos: PosContext }) {
       if (!match) return false;
       const v = match.variant;
       if (match.scaleGrams !== null) {
+        if (match.scaleGrams < 1 || match.scaleGrams > 1_000_000) {
+          toast.error(tErrors("scale_label_invalid"));
+          return true;
+        }
         addLine(v, match.scaleGrams, { barcode: code, price: null });
       } else if (match.scalePrice !== null) {
         const grams = gramsForPrice(match.scalePrice, v.unitPrice);
@@ -146,19 +158,25 @@ export function SellScreen({ pos }: { pos: PosContext }) {
     [pos.store.id, addLine, pick, tErrors],
   );
 
+  // While a dialog that takes typed input is open, a scan is swallowed (and removed from the
+  // focused field) instead of landing in it, e.g. as a huge cash amount.
+  const busyDialog = ["payment", "approval", "receipt", "confirmNew"].includes(dialog ?? "");
   const onScan = useCallback(
     async (code: string) => {
+      if (busyDialog) {
+        toast.info(t("scanIgnored"));
+        return;
+      }
       if (!(await addByCode(code))) {
         // A label of our format whose PLU isn't on any product gets a clearer message.
         const label = parseScaleBarcode(code, scaleFormat);
         toast.error(label ? t("unknownPlu", { plu: String(label.plu) }) : t("unknownCode", { code }));
       }
     },
-    [addByCode, scaleFormat, t],
+    [addByCode, busyDialog, scaleFormat, t],
   );
 
-  const scannerEnabled = !["payment", "approval", "receipt", "confirmNew"].includes(dialog ?? "");
-  useBarcodeScanner(onScan, scannerEnabled);
+  useBarcodeScanner(onScan, true);
 
   async function submitQuery(query: string, results: PosVariant[]): Promise<boolean> {
     if (/^\S{4,}$/.test(query) && (await addByCode(query))) return true;
@@ -218,13 +236,18 @@ export function SellScreen({ pos }: { pos: PosContext }) {
 
   async function showReceipt(orderId: string, changeDue: number, afterSale: boolean) {
     const order = await loadOrderForReceipt(orderId);
-    const data = receiptFromOrder(order, {
-      name: pos.store.name,
-      phone: pos.store.phone,
-      address: pos.store.address,
-      receiptHeader: pos.store.receiptHeader,
-      receiptFooter: pos.store.receiptFooter,
-    }, pos.orgName, pos.pricesIncludeTax, locale);
+    const data = receiptFromOrder(
+      order,
+      {
+        name: pos.store.name,
+        phone: pos.store.phone,
+        address: pos.store.address,
+        receiptHeader: pos.store.receiptHeader,
+        receiptFooter: pos.store.receiptFooter,
+      },
+      pos.orgName,
+      locale,
+    );
     setReceipt({ data, changeDue, afterSale });
     setDialog("receipt");
     return data;
@@ -249,14 +272,23 @@ export function SellScreen({ pos }: { pos: PosContext }) {
         toast.success(t("saleDone", { number: result.receiptNumber }));
       }
     } catch (e) {
-      const key = errorKey(e instanceof SaleError ? e.hint : null);
+      const key = errorKey(e instanceof SaleError ? e.hint : null, e instanceof SaleError ? e.code : null);
       if (key === "price_changed" || key === "totals_mismatch") {
         try {
           dispatch({ type: "updatePrices", variants: await refreshVariants(cart) });
         } catch {
           // Keep the cart; the next attempt reports again.
         }
+        // Org settings (tax mode, discount limit) come from the page: reload them too.
+        if (key === "totals_mismatch") router.refresh();
         close();
+      } else if (key === "replay_mismatch") {
+        // This cart's key already belongs to a completed sale (its reply was lost, then the
+        // cart changed). Show that sale; the cart stays, under a new key, for the cashier to fix.
+        dispatch({ type: "rekey", clientUuid: crypto.randomUUID() });
+        const earlier = parseDetail(e instanceof SaleError ? e.detail : null);
+        if (earlier?.order_id) void openReceipt(earlier.order_id);
+        else close();
       } else if (key === "approval_required") {
         setAfterApproval(true);
         setDialog("approval");

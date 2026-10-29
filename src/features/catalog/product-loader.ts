@@ -11,7 +11,7 @@ export async function loadProductForm(id: string): Promise<ProductFormState | nu
   const { data, error } = await supabase
     .from("products")
     .select(
-      "id, name_ar, name_en, category_id, image_path, is_active, updated_at, product_variants(id, name_ar, name_en, sell_by, price, price_per_kg, cost, sku, barcode, low_stock_threshold, is_active, sort_order, created_at)",
+      "id, name_ar, name_en, category_id, image_path, is_active, updated_at, product_variants(id, name_ar, name_en, sell_by, price, price_per_kg, cost, sku, barcode, scale_plu, low_stock_threshold, is_active, sort_order, created_at)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -42,6 +42,7 @@ export async function loadProductForm(id: string): Promise<ProductFormState | nu
       sku: v.sku ?? "",
       barcode: v.barcode ?? "",
       lowStock: v.low_stock_threshold === null ? "" : quantityToInput(v.low_stock_threshold, v.sell_by),
+      scalePlu: v.scale_plu ?? "",
       isActive: v.is_active,
     })),
   };

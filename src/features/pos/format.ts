@@ -60,11 +60,15 @@ export const KNOWN_ERRORS = [
   "duplicate_request",
   "note_too_long",
   "invalid_payload",
+  "replay_mismatch",
   "network",
+  "unexpected",
 ] as const;
 
 export type KnownError = (typeof KNOWN_ERRORS)[number];
 
-export function errorKey(hint: string | null): KnownError {
-  return (KNOWN_ERRORS as readonly string[]).includes(hint ?? "network") ? ((hint ?? "network") as KnownError) : "network";
+/** No hint and no server code means the request never got an answer: the only case worth a blind retry. */
+export function errorKey(hint: string | null, code: string | null = null): KnownError {
+  if (hint && (KNOWN_ERRORS as readonly string[]).includes(hint)) return hint as KnownError;
+  return code ? "unexpected" : "network";
 }

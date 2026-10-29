@@ -223,8 +223,14 @@
       "lowStockInvalid": "Invalid threshold (whole pieces, or kg with up to 3 decimals).",
       "noVariants": "Add at least one variant.",
       "imageFailed": "Couldn't upload the image.",
-      "sellByLocked": "Can't switch piece/weight on a variant with stock history. Add a new variant instead."
-    }
+      "sellByLocked": "Can't switch piece/weight on a variant with stock history. Add a new variant instead.",
+      "pluInvalid": "The scale code is 1 to 6 digits.",
+      "pluWeightOnly": "Scale codes are for items sold by weight only.",
+      "pluDuplicate": "This scale code appears twice in this product.",
+      "pluTaken": "Scale code already used by another product: {name}"
+    },
+    "scalePlu": "Scale code (PLU)",
+    "scalePluHint": "The number the scale prints on this item's labels."
   },
   "inventory": {
     "title": "Inventory — {store}",
@@ -428,7 +434,8 @@
       "payAndComplete": "Pay and complete",
       "errors": {
         "amount": "Enter a valid amount.",
-        "overDue": "Non-cash payments can't exceed the remaining amount."
+        "overDue": "Non-cash payments can't exceed the remaining amount.",
+        "tooMuch": "That cash amount is far above what's due. Please check it."
       }
     },
     "approval": {
@@ -444,7 +451,8 @@
         "locked": "This PIN is locked after wrong attempts. Try again in 15 minutes.",
         "no_pin": "This manager has no PIN.",
         "not_approver": "This person can't approve in this branch.",
-        "network": "Couldn't connect, try again."
+        "network": "Couldn't connect, try again.",
+        "too_many_attempts": "Too many wrong attempts. Try again in an hour."
       }
     },
     "customer": {
@@ -551,8 +559,11 @@
       "duplicate_request": "This order was already recorded.",
       "note_too_long": "The note is too long.",
       "invalid_payload": "Invalid order data.",
-      "network": "Couldn't confirm the sale because of the connection. Retry; it will never be recorded twice."
-    }
+      "network": "Couldn't confirm the sale because of the connection. Retry; it will never be recorded twice.",
+      "replay_mismatch": "This order was already sold (the connection dropped before the confirmation). Here is its receipt; check the cart before selling again.",
+      "unexpected": "The sale failed with an unexpected error."
+    },
+    "scanIgnored": "Scan ignored during payment."
   },
   "posSettings": {
     "title": "POS settings",

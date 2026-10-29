@@ -72,6 +72,7 @@ export function ProductForm({
         sku: v.sku,
         barcode: v.barcode,
         lowStock: v.lowStock,
+        scalePlu: v.scalePlu,
         isActive: v.isActive,
       })),
     };
@@ -355,6 +356,23 @@ export function ProductForm({
                   {!v.barcode && !readOnly && <FieldDescription>{t("barcodeAuto")}</FieldDescription>}
                   <FieldError errors={e("barcode")} />
                 </Field>
+                {weight && (
+                  <Field data-invalid={!!e("scalePlu")}>
+                    <FieldLabel htmlFor={`v${i}-plu`}>
+                      {t("scalePlu")} <span className="text-muted-foreground group-data-[readonly=true]/form:hidden">({tCommon("optional")})</span>
+                    </FieldLabel>
+                    <Input
+                      id={`v${i}-plu`}
+                      dir="ltr"
+                      inputMode="numeric"
+                      value={v.scalePlu}
+                      readOnly={readOnly}
+                      onChange={(ev) => setVariant(i, { scalePlu: ev.target.value })}
+                    />
+                    {!readOnly && <FieldDescription>{t("scalePluHint")}</FieldDescription>}
+                    <FieldError errors={e("scalePlu")} />
+                  </Field>
+                )}
               </fieldset>
             );
           })}

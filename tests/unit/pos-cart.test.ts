@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { cartReducer, emptyCart, priceCart, type Cart } from "@/features/pos/cart/cart-reducer";
-import { addTender, changeDue, remainingDue } from "@/features/pos/payments";
+import type { OrderForReceipt } from "@/features/pos/api";
+import { errorKey } from "@/features/pos/format";
+import { addTender, changeDue, MAX_CASH_OVER, remainingDue } from "@/features/pos/payments";
+import { receiptFromOrder } from "@/features/pos/receipt/receipt-data";
 import { createScanDetector } from "@/features/pos/scanner";
 import type { PosVariant } from "@/features/pos/types";
 
@@ -105,5 +108,60 @@ describe("scan detector", () => {
     d.push("x", 0);
     d.push("y", 500);
     expect(feed([..."12345670", "Enter"], 8, d)).toBe("12345670");
+  });
+});
+
+describe("review regressions", () => {
+  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z");
+
+  it("re-derives the grams of a price label when the price per kg changes", () => {
+    const cumin = variant({ variantId: "v4", sellBy: "weight", unitPrice: 4004 });
+    let c = cartReducer(start, { type: "add", variant: cumin, quantity: 1249, key: "s", scale: { barcode: "2000123050003", price: 5000 } });
+    c = cartReducer(c, { type: "updatePrices", variants: [{ ...cumin, unitPrice: 5000 }] });
+    expect(c.lines[0].quantity).toBe(1000);
+    expect(priceCart(c, true).total).toBe(5000);
+  });
+
+  it("rekey keeps the cart under a new key and drops the approval", () => {
+    let c = cartReducer(start, { type: "add", variant: pepsi, quantity: 2, key: "a" });
+    c = cartReducer(c, { type: "setApproval", approvalId: "ap" });
+    c = cartReducer(c, { type: "rekey", clientUuid: "uuid-9" });
+    expect(c).toMatchObject({ clientUuid: "uuid-9", approvalId: null });
+    expect(c.lines).toHaveLength(1);
+  });
+
+  it("refuses cash far above what's due", () => {
+    expect(addTender(1000, [], "cash", 1000 + MAX_CASH_OVER, "p")).not.toBeNull();
+    expect(addTender(1000, [], "cash", 1001 + MAX_CASH_OVER, "p")).toBeNull();
+  });
+
+  it("only blind-retries when the server never answered", () => {
+    expect(errorKey(null)).toBe("network");
+    expect(errorKey(null, "22P02")).toBe("unexpected");
+    expect(errorKey("price_changed", "P0001")).toBe("price_changed");
+    expect(errorKey("something_new", "P0001")).toBe("unexpected");
+  });
+});
+
+describe("receiptFromOrder", () => {
+  const order = (over: Partial<OrderForReceipt>): OrderForReceipt =>
+    ({
+      id: "o", receipt_number: "MAIN-R1-000001", status: "completed", subtotal: 1140, discount_total: 0, tax_total: 140,
+      total: 1140, paid_total: 1140, change_due: 0, completed_at: null, created_by: "u", customer: null, register: null,
+      order_items: [{ name_ar: "بن", name_en: null, sell_by: "unit", quantity: 1, unit_price: 1140, discount_amount: 0, tax_amount: 140, line_total: 1140, sort_order: 0 }],
+      payments: [], sellerName: null, ...over,
+    }) as OrderForReceipt;
+  const store = { name: "S", phone: null, address: null, receiptHeader: null, receiptFooter: null };
+
+  it("shows the line price as charged when VAT is included", () => {
+    expect(receiptFromOrder(order({}), store, "Org", "ar").lines[0].gross).toBe(1140);
+  });
+
+  it("shows the pre-tax price when VAT was added on top", () => {
+    const o = order({
+      total: 1300, paid_total: 1300, tax_total: 160,
+      order_items: [{ name_ar: "بن", name_en: null, sell_by: "unit", quantity: 1, unit_price: 1140, discount_amount: 0, tax_amount: 160, line_total: 1300, sort_order: 0 }],
+    });
+    expect(receiptFromOrder(o, store, "Org", "ar").lines[0].gross).toBe(1140);
   });
 });

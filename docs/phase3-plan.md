@@ -6,6 +6,15 @@ Status: **Approved (2026-10-27) and implemented (2026-10-29).** Deviations from 
 - `open_shift`, `pos_find_code` etc. as planned; the sell screen renders in the browser only (cart/held orders in localStorage).
 - Receipt printing uses a CSS named page (`@page receipt`) without a fixed `size`, so the printer driver's roll width applies.
 - `complete_order` payload checks are null-safe (a missing `lines`/`expected_total` used to slip through; caught by tests).
+- Independent code + security review (2026-10-29), fixed in `…0013_pos_hardening` and the client:
+  - a device `receipt_seq` could overflow/truncate a register's numbering → bounded window, untruncated numbers;
+  - an edited cart reusing a completed key was silently replayed → `request_hash` + `replay_mismatch` (earlier receipt shown, cart re-keyed);
+  - PIN lockout reset itself every 15 min → growing backoff, per-cashier hourly cap, audited failures;
+  - owners/managers could still UPDATE completed sales → update policies dropped;
+  - scale PLUs could not be set in the app → PLU field in the product form + `save_product`;
+  - price-label grams follow a price change; tax changes refresh the cart; scans are swallowed in the payment dialog;
+    cash more than 2,000 EGP over due is refused; reprints read the tax mode from the order; approvers never shown by email.
+  - Not done: PLU column in import/export; two browser tabs on one register can overwrite each other's held carts.
 
 ## Context
 Phases 1–2 shipped the schema, RLS, catalog and inventory. Shops still can't sell. Phase 3 adds the cashier

@@ -146,3 +146,14 @@ describe("validateRows", () => {
     expect(rows.filter((r) => r.errors.length > 0)).toEqual([]);
   });
 });
+
+describe("scale PLU (product form)", () => {
+  it("normalises leading zeros and only allows weight items", async () => {
+    const { parseVariant } = await import("@/features/catalog/variant-rules");
+    expect(parseVariant({ sellBy: "weight", pricePerKg: "48", scalePlu: "00123" }).value?.scale_plu).toBe("123");
+    expect(parseVariant({ sellBy: "weight", pricePerKg: "48", scalePlu: "0" }).errors.scalePlu).toBe("pluInvalid");
+    expect(parseVariant({ sellBy: "weight", pricePerKg: "48", scalePlu: "1234567" }).errors.scalePlu).toBe("pluInvalid");
+    expect(parseVariant({ sellBy: "unit", price: "10", scalePlu: "5" }).errors.scalePlu).toBe("pluWeightOnly");
+    expect(parseVariant({ sellBy: "weight", pricePerKg: "48" }).value?.scale_plu).toBeNull();
+  });
+});
