@@ -181,6 +181,8 @@ as $$
       and h.tax_rate_bp = p_tax_rate_bp
       and h.valid_from <= coalesce(p_at, now()) + interval '5 minutes'
       and (h.valid_to is null or h.valid_to > coalesce(p_at, now()) - interval '48 hours')
+      -- and never older than a week before sync, whatever time the device claims
+      and (h.valid_to is null or h.valid_to > now() - interval '7 days')
   );
 $$;
 
@@ -274,6 +276,33 @@ begin
   return v_key_id;
 end;
 $$;
+
+-- A member's keys are revoked when their role or status changes, and their till keys when they
+-- lose a branch. What they signed before still verifies for a week (verify_proof).
+create function private.revoke_member_keys()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_table_name = 'org_members' then
+    if new.role is distinct from old.role or new.status is distinct from old.status then
+      update private.member_keys set revoked_at = now() where member_id = new.id and revoked_at is null;
+    end if;
+    return null;
+  end if;
+  -- member_stores delete: till keys on that branch's registers
+  update private.member_keys k set revoked_at = now()
+  where k.member_id = old.member_id and k.revoked_at is null
+    and k.register_id in (select r.id from public.registers r where r.store_id = old.store_id);
+  return null;
+end;
+$$;
+create trigger revoke_member_keys after update on public.org_members
+  for each row execute function private.revoke_member_keys();
+create trigger revoke_member_keys after delete on public.member_stores
+  for each row execute function private.revoke_member_keys();
 
 -- Does the caller hold a usable offline key? (The settings screen asks pre-Phase-4 PIN holders to re-enter it.)
 create function public.my_offline_key_status(p_org_id uuid)
@@ -420,8 +449,12 @@ begin
   end if;
   return jsonb_build_object(
     'user_id', v_key.user_id, 'member_id', v_member_id,
-    -- A removed or deactivated member gets cashier limits.
-    'role', case when v_member.status = 'active' then v_member.role::text else 'cashier' end,
+    -- The lower of the key's role and the member's role now (a removed or disabled member is a
+    -- cashier): a key made as cashier never signs with a manager's rights after a promotion.
+    'role', case
+      when v_member.status is distinct from 'active' or v_key.role = 'cashier' or v_member.role = 'cashier' then 'cashier'
+      when v_key.role = 'manager' or v_member.role = 'manager' then 'manager'
+      else 'owner' end,
     'flags', to_jsonb(v_flags));
 end;
 $$;
@@ -711,6 +744,7 @@ declare
   v_customer_id uuid;
   v_note text;
   v_client_created_at timestamptz;
+  v_price_at timestamptz;
   v_device boolean;
   v_actor jsonb;
   v_actor_id uuid;
@@ -811,6 +845,11 @@ begin
   end if;
 
   v_client_created_at := private.clamp_device_time(p_order ->> 'client_created_at');
+  -- The time old prices are judged at: the device's clock, but never before this device held the
+  -- register or a week ago (a backdated sale can't reach a price from long ago).
+  v_price_at := greatest(v_client_created_at, now() - interval '7 days',
+    (select max(d.claimed_at) from public.register_devices d
+     where d.register_id = v_register.id and d.device_id::text = p_order ->> 'device_id'));
 
   -- Who sold it: the signed-in user, or a member who unlocked the till with their PIN (signed).
   v_actor := private.resolve_actor(v_store.org_id, v_store.id, v_register.id, p_order,
@@ -886,7 +925,7 @@ begin
          or (v_line ->> 'tax_rate_bp') is null
          or (v_line ->> 'tax_rate_bp')::numeric <> trunc((v_line ->> 'tax_rate_bp')::numeric)
          or not private.price_was_valid(v_variant.id, v_variant.sell_by, (v_line ->> 'unit_price')::bigint,
-                                        (v_line ->> 'tax_rate_bp')::integer, v_client_created_at) then
+                                        (v_line ->> 'tax_rate_bp')::integer, v_price_at) then
         raise exception 'Unknown price' using errcode = 'P0001', hint = 'price_unknown',
           detail = jsonb_build_object('variant_id', v_variant.id, 'unit_price', v_unit_price)::text;
       end if;
@@ -1384,6 +1423,9 @@ begin
   end if;
   update public.register_devices set released_at = now()
   where register_id = p_register_id and released_at is null and device_id <> p_device_id;
+  -- Approver keys enrolled on a device that no longer holds the register stop working.
+  update private.member_keys set revoked_at = now()
+  where register_id = p_register_id and device_id <> p_device_id and revoked_at is null;
   insert into public.register_devices (register_id, org_id, store_id, device_id, claimed_by)
   values (p_register_id, v_register.org_id, v_register.store_id, p_device_id, auth.uid())
   on conflict (register_id, device_id) do update
@@ -1611,6 +1653,10 @@ begin
     raise exception 'Invalid request' using errcode = '22023', hint = 'invalid_payload';
   end if;
 
+  -- The till keeps this key wrapped by the PIN (and bound to that browser): 6 digits, not 4.
+  if p_pin is null or p_pin !~ '^[0-9]{6}$' then
+    return jsonb_build_object('ok', false, 'reason', 'pin_too_short');
+  end if;
   v_check := private.check_approver_pin(v_register.store_id, p_member_id, p_pin);
   if not (v_check ->> 'ok')::boolean then
     return v_check;

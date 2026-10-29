@@ -130,6 +130,17 @@ describe("member keys", () => {
     expect(await (await import("@/features/pos/offline/keys")).unlockMemberKey(wrapped, "4827")).toBeNull();
   });
 
+  it("binds a till key to its browser: the right PIN fails without that device's pepper", async () => {
+    const pepper = await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const other = await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const { wrapped } = await createMemberKey("258046", 1000, pepper);
+    const { unlockMemberKey } = await import("@/features/pos/offline/keys");
+    expect(wrapped.bound).toBe(true);
+    expect(await unlockMemberKey(wrapped, "258046", pepper)).not.toBeNull();
+    expect(await unlockMemberKey(wrapped, "258046", other)).toBeNull();
+    expect(await unlockMemberKey(wrapped, "258046", null)).toBeNull();
+  });
+
   it("signs exactly like pgcrypto (vector shared with 11_offline.test.sql)", async () => {
     const secret = new Uint8Array(createHash("sha256").update("test-member-key").digest());
     const key = await importSigningKey(secret);

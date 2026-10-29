@@ -18,7 +18,9 @@ export type MetaKey =
   | "migratedLocalStorage"
   | "claimedBy"
   /** When a pull last changed catalog or stock rows (the sell screen reloads its grid). */
-  | "catalogChangedAt";
+  | "catalogChangedAt"
+  /** Non-extractable HMAC key that binds till keys to this browser (devicePepper). */
+  | "pepper";
 
 export type MetaRow = { key: MetaKey; value: unknown };
 
@@ -98,7 +100,8 @@ export type MemberRow = {
   wrapped: WrappedKey | null;
 };
 
-export type WrappedKey = { salt: string; iv: string; ct: string; iter: number };
+/** `bound`: the PIN was mixed with this browser's device pepper (till keys); see keys.ts. */
+export type WrappedKey = { salt: string; iv: string; ct: string; iter: number; bound?: boolean };
 
 /**
  * An owner's/manager's key enrolled on this till (enroll_till_key). Never pulled: it exists only
@@ -135,7 +138,10 @@ export type OutboxRow = {
   ref: string;
   payload: Record<string, unknown>;
   status: OutboxStatus;
+  /** Sends without an answer or with a server error (drives the backoff). */
   attempts: number;
+  /** Server errors without a key only (not "no answer"): after enough, a sale is parked as refused. */
+  serverErrors?: number;
   nextAttemptAt: number;
   lastError: { hint: string | null; detail: string | null; at: string } | null;
   createdAt: string;
@@ -232,6 +238,15 @@ export function setMeta(db: PosDb, key: MetaKey, value: unknown) {
 }
 
 let fallbackDeviceId: string | null = null;
+
+/** The till's device pepper: a non-extractable HMAC key, made once, that never leaves IndexedDB. */
+export async function devicePepper(db: PosDb): Promise<CryptoKey> {
+  const existing = await getMeta<CryptoKey>(db, "pepper");
+  if (existing) return existing;
+  const key = await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  await setMeta(db, "pepper", key);
+  return key;
+}
 
 /** This browser's device id (one per browser profile, kept across register resets). */
 export function deviceId(): string {

@@ -5,7 +5,7 @@ import { expect, type Browser, type BrowserContext, type Page } from "@playwrigh
 // through the local Supabase container, and reads of the till's IndexedDB from the page.
 
 export const CASHIER = { email: "cashier@demo.test", name: "منى الكاشير", pin: "1470" };
-export const OWNER = { email: "owner@demo.test", name: "أحمد صاحب المحل", pin: "2580" };
+export const OWNER = { email: "owner@demo.test", name: "أحمد صاحب المحل", pin: "258046" };
 const PASSWORD = "Demo-1234"; // local seed only
 export const STORE = "d3000000-0000-4000-8000-000000000001";
 

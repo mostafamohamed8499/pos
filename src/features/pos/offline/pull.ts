@@ -129,7 +129,7 @@ export async function applyPage(db: PosDb, a: PullAnswer) {
         })),
       );
 
-      // Till keys revoked on the server (new PIN, removed member, another device) leave this till.
+      // Till keys revoked on the server (new PIN, role or status change, branch removed, register moved) leave this till.
       const live = new Set(a.till_keys.map((k) => k.key_id));
       await db.tillKeys.filter((k) => !live.has(k.keyId)).delete();
 

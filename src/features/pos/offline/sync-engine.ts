@@ -207,10 +207,19 @@ export class SyncEngine {
       await this.db.outbox.update(row.seq!, { status: wasFailed ? "failed" : "pending" });
       return "auth";
     }
-    if (res.kind === "network" || (res.kind === "transient" && row.attempts + 1 < MAX_TRANSIENT_ATTEMPTS)) {
+    // Only server errors count toward giving up, never "no answer" (a long offline day is fine). A
+    // shift, customer or held change refused by a bare SQL code (not one of our keys) is never dropped.
+    const coded = res.kind === "permanent" && !!res.hint && /^([0-9A-Z]{5}|PGRST\d+)$/.test(res.hint);
+    const serverErrors = (row.serverErrors ?? 0) + (res.kind === "transient" || coded ? 1 : 0);
+    const keep =
+      res.kind === "network" ||
+      (res.kind === "transient" && serverErrors < MAX_TRANSIENT_ATTEMPTS) ||
+      (coded && row.kind !== "sale");
+    if (keep) {
       const attempts = row.attempts + 1;
       await this.db.outbox.update(row.seq!, {
         status: wasFailed ? "failed" : "pending",
+        serverErrors,
         attempts,
         nextAttemptAt: now + (wasFailed ? FAILED_RETRY_MS : backoffMs(attempts)),
         lastError: { hint: res.kind, detail: res.detail, at: new Date(now).toISOString() },

@@ -5,7 +5,8 @@
 --   cashier@demo.test  cashier, Maadi branch only
 --   owner-b@demo.test  owner of a second org (to eyeball tenant isolation)
 --   admin@demo.test    platform super admin
--- PINs (till unlock, user switch and approvals, offline too): owner@demo.test 2580, cashier@demo.test 1470
+-- PINs (till unlock, user switch and approvals, offline too): owner@demo.test 258046 (owners/managers need
+-- 6 digits to set up a till), cashier@demo.test 1470
 
 -- ---------------------------------------------------------------------------
 -- Auth users (+ email identities so password sign-in works)
@@ -133,17 +134,18 @@ select pg_temp.seed_product('d4000000-0000-4000-8000-000000000003', 'بن مطح
 insert into public.customers (org_id, name, phone) values
   ('d1000000-0000-4000-8000-000000000001', 'محمد علي', '01001234567');
 
--- PINs for the demo owner (2580) and cashier (1470), local only, with their offline member keys
--- (made by the browser in real use: a random secret, wrapped by the PIN, see offline/keys.ts).
+-- PINs for the demo owner (258046) and cashier (1470), local only, with their member keys (made by the
+-- browser in real use: a random secret, wrapped by the PIN, see offline/keys.ts). The owner's own key
+-- never reaches a till: the owner enrolls on each till from its lock screen (enroll_till_key).
 insert into public.member_pins (member_id, org_id, pin_hash) values
   ('d2000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000001',
-   extensions.crypt('2580', extensions.gen_salt('bf', 8))),
+   extensions.crypt('258046', extensions.gen_salt('bf', 8))),
   ('d2000000-0000-4000-8000-000000000002', 'd1000000-0000-4000-8000-000000000001',
    extensions.crypt('1470', extensions.gen_salt('bf', 8)));
 insert into private.member_keys (org_id, member_id, user_id, role, secret, wrapped) values
   ('d1000000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001', 'owner',
-   decode('S+ZAwtVkuWzApwRa2k2Qkf8MAnXdFSuz0RTZIKkNgUw=', 'base64'),
-   '{"salt":"/juzUCSP7xU2Ibi+ivDDqA==","iv":"mdxaN0RJ/tmXBAjq","ct":"ftmpGmG9spwrYChaWPfzwCGml8plQoVfQ0vTHfeqTG5Rks4n+Fd4yYro73/UzIqZ","iter":600000}'),
+   decode('Lesluug4PSmRRO0lgZL+Hrea/k6euFbI+l8z5pvyCI4=', 'base64'),
+   '{"salt":"VDMFvMMhMCoDzX1T3JiNBg==","iv":"SN50h/PB2Oo9q6IX","ct":"9DGBbehbEp3XUGhvYSlsXc8ZtZ/tkZikj0RkqKXojHIqZ8Jp1NYdjZKuE9VlIMKs","iter":600000}'),
   ('d1000000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000002', 'cashier',
    decode('tGukDqeKzruChNx78BACHg9R23EeXnbZR0yyYJGwKGg=', 'base64'),
    '{"salt":"ZlA2FnWKImceYmVzX+WeRA==","iv":"57SPF7FKiPiD5zrS","ct":"/MQ6mvnAlHbNNPv13EkMj5CS8zjSZqYD9/x97p7yfBTgwbfhDWyIbx/tbj+70f52","iter":600000}');

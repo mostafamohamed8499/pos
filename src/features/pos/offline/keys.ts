@@ -34,8 +34,17 @@ function toHex(buffer: ArrayBuffer): string {
   return [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function pinKey(pin: string, salt: Uint8Array<ArrayBuffer>, iterations: number) {
-  const base = await crypto.subtle.importKey("raw", encoder.encode(pin), "PBKDF2", false, ["deriveKey"]);
+/**
+ * The PBKDF2 input. A till key is `bound` to its browser: the PIN goes through an HMAC with a
+ * non-extractable key that never leaves the device (devicePepper), so a copied blob can't be
+ * brute-forced elsewhere, and each guess on the till costs a full PBKDF2 run.
+ */
+async function pinBytes(pin: string, bind: CryptoKey | null): Promise<ArrayBuffer | Uint8Array<ArrayBuffer>> {
+  return bind ? crypto.subtle.sign("HMAC", bind, encoder.encode(pin)) : encoder.encode(pin);
+}
+
+async function pinKey(pin: string, salt: Uint8Array<ArrayBuffer>, iterations: number, bind: CryptoKey | null = null) {
+  const base = await crypto.subtle.importKey("raw", await pinBytes(pin, bind), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
     { name: "PBKDF2", hash: "SHA-256", salt, iterations },
     base,
@@ -49,24 +58,25 @@ async function pinKey(pin: string, salt: Uint8Array<ArrayBuffer>, iterations: nu
 export async function createMemberKey(
   pin: string,
   iterations = PBKDF2_ITERATIONS,
+  bind: CryptoKey | null = null,
 ): Promise<{ secret: string; wrapped: WrappedKey }> {
   const secret = crypto.getRandomValues(new Uint8Array(32));
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await pinKey(pin, salt, iterations), secret);
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await pinKey(pin, salt, iterations, bind), secret);
   return {
     secret: toBase64(secret),
-    wrapped: { salt: toBase64(salt), iv: toBase64(iv), ct: toBase64(new Uint8Array(ct)), iter: iterations },
+    wrapped: { salt: toBase64(salt), iv: toBase64(iv), ct: toBase64(new Uint8Array(ct)), iter: iterations, ...(bind ? { bound: true } : {}) },
   };
 }
 
 /** The member's signing key, or null when the PIN is wrong. */
-export async function unlockMemberKey(wrapped: WrappedKey, pin: string): Promise<CryptoKey | null> {
+export async function unlockMemberKey(wrapped: WrappedKey, pin: string, bind: CryptoKey | null = null): Promise<CryptoKey | null> {
   let secret: ArrayBuffer;
   try {
     secret = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv: fromBase64(wrapped.iv) },
-      await pinKey(pin, fromBase64(wrapped.salt), wrapped.iter),
+      await pinKey(pin, fromBase64(wrapped.salt), wrapped.iter, wrapped.bound ? bind : null),
       fromBase64(wrapped.ct),
     );
   } catch {

@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import type { Locale } from "@/i18n/config";
 import { formatDateTime } from "@/lib/format";
-import type { MemberRow, PosDb } from "../offline/db";
+import { devicePepper, type MemberRow, type PosDb } from "../offline/db";
 import { setMyPin } from "../actions";
 import { rememberKey, verifyPin } from "../offline/identity";
 import { createMemberKey, fromBase64, importSigningKey } from "../offline/keys";
@@ -69,7 +69,9 @@ export function LockScreen({
     if (mode === "enroll") {
       startTransition(async () => {
         if (!navigator.onLine) return setError({ reason: "offline" });
-        const made = await createMemberKey(pin);
+        if (pin.length !== 6) return setError({ reason: "pin_too_short" });
+        // Bound to this browser: the wrapped copy is useless anywhere else (keys.ts).
+        const made = await createMemberKey(pin, undefined, await devicePepper(db));
         const res = await transport.enrollTillKey({ registerId, deviceId, memberId: member.memberId, pin, ...made });
         setPin("");
         if (!res.ok) return setError({ reason: res.kind === "network" ? "offline" : (res.hint ?? "wrong_pin") });

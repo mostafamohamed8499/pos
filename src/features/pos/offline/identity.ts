@@ -1,6 +1,6 @@
 "use client";
 
-import type { MemberRow, PinThrottleRow, PosDb } from "./db";
+import { devicePepper, type MemberRow, type PinThrottleRow, type PosDb } from "./db";
 import { DROP_KEY_AFTER, lockAfterFailure, sign, unlockMemberKey } from "./keys";
 
 // Who is selling. By default the signed-in user (their sales need no proof). Another member
@@ -43,7 +43,8 @@ export async function verifyPin(
   if (throttle.blockedKeyId === member.keyId) return { ok: false, reason: "blocked" };
   if (throttle.lockedUntil && throttle.lockedUntil > now) return { ok: false, reason: "locked", lockedUntil: throttle.lockedUntil };
 
-  const key = /^\d{4,6}$/.test(pin) ? await unlockMemberKey(member.wrapped, pin) : null;
+  const bind = member.wrapped.bound ? await devicePepper(db) : null;
+  const key = /^\d{4,6}$/.test(pin) ? await unlockMemberKey(member.wrapped, pin, bind) : null;
   if (!key) {
     const failures = throttle.failures + 1;
     const lockedUntil = lockAfterFailure(failures, now) ?? throttle.lockedUntil;

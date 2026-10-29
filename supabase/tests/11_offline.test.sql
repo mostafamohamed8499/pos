@@ -62,7 +62,9 @@ begin
   if v_key is null then
     insert into private.member_keys (org_id, member_id, user_id, role, secret, wrapped, register_id, device_id)
     values (v_member.org_id, p_member, v_member.user_id, v_member.role, decode(tests.test_secret(), 'base64'), '{}',
-            'a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000a1')
+            'a1e00000-0000-0000-0000-000000000001',
+            (select device_id from public.register_devices
+             where register_id = 'a1e00000-0000-0000-0000-000000000001' and released_at is null))
     returning key_id into v_key;
   end if;
   return v_key;
@@ -687,16 +689,23 @@ select ok(((select r from pulled) -> 'till_keys') @> jsonb_build_array(jsonb_bui
   'the till learns which of its enrolled keys still work');
 -- Enrollment: on the register's current device, with the approver's PIN checked by the server.
 select is(public.enroll_till_key('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000ff',
-    'a0000000-0000-0000-0000-0000000000a1', '0000', tests.test_secret(), tests.test_wrapped()) ->> 'reason', 'wrong_pin',
+    'a0000000-0000-0000-0000-0000000000a1', '2580', tests.test_secret(), tests.test_wrapped()) ->> 'reason', 'pin_too_short',
+  'a 4-digit PIN can''t enroll (a till key is wrapped by it)');
+select tests.logout();
+update public.member_pins set pin_hash = extensions.crypt('258046', extensions.gen_salt('bf', 4))
+where member_id = 'a0000000-0000-0000-0000-0000000000a1';
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is(public.enroll_till_key('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000ff',
+    'a0000000-0000-0000-0000-0000000000a1', '000000', tests.test_secret(), tests.test_wrapped()) ->> 'reason', 'wrong_pin',
   'a wrong PIN enrolls nothing (and counts as a failed attempt)');
 select is(public.enroll_till_key('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000ff',
-    'a0000000-0000-0000-0000-0000000000a3', '4826', tests.test_secret(), tests.test_wrapped()) ->> 'reason', 'not_approver',
+    'a0000000-0000-0000-0000-0000000000a3', '482613', tests.test_secret(), tests.test_wrapped()) ->> 'reason', 'not_approver',
   'cashiers aren''t enrolled as approvers');
 select is(tests.hint_of($$ select public.enroll_till_key('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000a1',
-    'a0000000-0000-0000-0000-0000000000a1', '2580', tests.test_secret(), tests.test_wrapped()) $$), 'unknown_device',
+    'a0000000-0000-0000-0000-0000000000a1', '258046', tests.test_secret(), tests.test_wrapped()) $$), 'unknown_device',
   'only on the register''s current device');
 select is(public.enroll_till_key('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000ff',
-    'a0000000-0000-0000-0000-0000000000a1', '2580', tests.test_secret(), tests.test_wrapped()) ->> 'ok', 'true',
+    'a0000000-0000-0000-0000-0000000000a1', '258046', tests.test_secret(), tests.test_wrapped()) ->> 'ok', 'true',
   'the owner enrolls on the till with their PIN');
 select tests.logout();
 select is((select count(*) from private.member_keys where member_id = 'a0000000-0000-0000-0000-0000000000a1'
@@ -739,6 +748,31 @@ select is(tests.hint_of(format($$ select public.complete_order(tests.dsale('c100
            'proof', tests.sign('approve|c1000000-0000-4000-8000-000000000073|1999'))))),
   'approval_required', 'one piaster over 20% needs the online approval');
 select tests.logout();
+
+-- Keys die with the access they were made under.
+select tests.logout();
+select is((select count(*) from private.member_keys k where k.register_id = 'a1e00000-0000-0000-0000-000000000001'
+           and k.revoked_at is null and k.device_id <> (select device_id from public.register_devices
+             where register_id = 'a1e00000-0000-0000-0000-000000000001' and released_at is null)), 0::bigint,
+  'moving the register to another device revoked the keys enrolled on the old one');
+update public.org_members set role = 'manager' where id = 'a0000000-0000-0000-0000-0000000000a3';
+select is((select count(*) from private.member_keys where member_id = 'a0000000-0000-0000-0000-0000000000a3' and revoked_at is null),
+  0::bigint, 'a role change revokes the member''s keys');
+-- A key made as cashier signs with a cashier's rights even after a promotion (signed before it).
+select tests.login_as('44444444-4444-4444-4444-444444444444');
+select is(tests.hint_of(format($$ select public.complete_order(tests.dsale('c1000000-0000-4000-8000-000000000074', 74,
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":10,"unit_price":999,"tax_rate_bp":0}]', 4995,
+    %L)) $$, (select a from cashier_proof) || jsonb_build_object('sign_total', 4995, 'client_uuid', 'c1000000-0000-4000-8000-000000000074')
+      || '{"order_discount":{"kind":"percent","value":5000}}'::jsonb
+      || jsonb_build_object('client_created_at', now() - interval '1 hour'))),
+  'approval_required', 'the old cashier key of a promoted member can''t skip the discount limit');
+select tests.logout();
+update public.org_members set role = 'cashier' where id = 'a0000000-0000-0000-0000-0000000000a3';
+delete from public.member_stores where member_id = 'a0000000-0000-0000-0000-0000000000a4'
+  and store_id = 'a1000000-0000-0000-0000-000000000001';
+select is((select count(*) from private.member_keys where member_id = 'a0000000-0000-0000-0000-0000000000a4'
+           and register_id = 'a1e00000-0000-0000-0000-000000000001' and revoked_at is null), 0::bigint,
+  'losing a branch revokes the till keys on its registers');
 
 -- Registers' device ids are for owners/managers.
 select tests.login_as('33333333-3333-3333-3333-333333333333');

@@ -635,7 +635,8 @@
         "blocked": "This PIN is blocked on this device after too many wrong attempts. Set a new PIN in settings.",
         "no_key": "This person hasn't set a PIN for offline use.",
         "weak_pin": "Weak PIN: avoid repeated or sequential digits.",
-        "offline": "No connection. Set the PIN when the internet is back."
+        "offline": "No connection. Set the PIN when the internet is back.",
+        "pin_too_short": "An owner or manager needs a 6-digit PIN to set up a till. Change it in POS settings."
       },
       "setPinTitle": "Set your PIN",
       "setPinDescription": "A PIN (4 to 6 digits) is needed to sell on this till and switch users offline. This needs the internet.",

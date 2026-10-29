@@ -29,6 +29,8 @@ export async function bootTill(
     return hasConfig ? { status: "ready", offline: true } : { status: "needsOnline" };
   }
   if (!claim.data.ok) {
+    // Another device holds the register: the approver keys enrolled here are revoked on the server.
+    await db.tillKeys.clear();
     return { status: "inUse", lastSeenAt: claim.data.last_seen_at ?? null, pendingCount: claim.data.pending_count ?? 0 };
   }
 
