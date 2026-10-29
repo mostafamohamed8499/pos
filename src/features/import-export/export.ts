@@ -73,7 +73,7 @@ export async function productExportRows(storeId: string | null, params: Record<s
     const { data: products, error } = await supabase
       .from("products")
       .select(
-        "id, name_ar, name_en, is_active, categories(name_ar), product_variants(id, name_ar, name_en, sell_by, price, price_per_kg, cost, sku, barcode, low_stock_threshold, is_active, sort_order)",
+        "id, name_ar, name_en, is_active, categories(name_ar), product_variants(id, name_ar, name_en, sell_by, price, price_per_kg, cost, sku, barcode, scale_plu, low_stock_threshold, is_active, sort_order)",
       )
       .in("id", chunk);
     if (error) throw error;
@@ -108,6 +108,7 @@ export async function productExportRows(storeId: string | null, params: Record<s
           cost: egp(v.cost),
           sku: v.sku,
           barcode: v.barcode,
+          scale_plu: v.scale_plu,
           low_stock: v.low_stock_threshold === null ? null : Number(quantityToInput(v.low_stock_threshold, sellBy)),
           stock: storeId ? Number(quantityToInput(onHand.get(v.id) ?? 0, sellBy)) : null,
           // Per variant: import applies `active` to the variant only, so an archived

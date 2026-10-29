@@ -2,60 +2,122 @@
 
 import type { Cart } from "./cart/cart-reducer";
 
-// Device-local storage for the current cart and parked carts, per register. Parked carts
-// keep their client_uuid, so resuming and paying one can never create a second sale.
+// Device-local storage for a register's carts. The open cart belongs to the signed-in user
+// (one key per user), so the next cashier on a shared till starts empty. Held orders are
+// shared by the register and keep their owner and client_uuid: resuming one can never
+// create a second sale, and resuming someone else's needs a manager PIN (sell screen).
 // Storage can be unavailable (private mode, quota); the sell screen works without it.
 
-const VERSION = 1;
-const currentKey = (registerId: string) => `pos:v${VERSION}:cart:${registerId}`;
-const parkedKey = (registerId: string) => `pos:v${VERSION}:parked:${registerId}`;
+const VERSION = 2;
 const autoPrintKey = "pos:autoPrint";
 
-function read<T>(key: string): T | null {
+/** A held order: a cart plus when it was parked. Its `owner` is who parked it. */
+export type ParkedCart = Cart & { parkedAt: string };
+
+/** The subset of Web Storage the till uses (tests pass an in-memory one). */
+export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+
+function isCart(value: unknown): value is Cart {
+  const c = value as Cart | null;
+  return !!c && typeof c.clientUuid === "string" && Array.isArray(c.lines) && typeof c.owner?.id === "string";
+}
+
+export function createTillStore(storage: StorageLike | null, registerId: string) {
+  const cartPrefix = `pos:v${VERSION}:cart:${registerId}:`;
+  const parkedKey = `pos:v${VERSION}:parked:${registerId}`;
+
+  function read<T>(key: string): T | null {
+    try {
+      const raw = storage?.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function write(key: string, value: unknown) {
+    try {
+      if (value === null) storage?.removeItem(key);
+      else storage?.setItem(key, JSON.stringify(value));
+    } catch {
+      // Storage full or blocked: carts are best-effort on this device.
+    }
+  }
+
+  function loadParked(): ParkedCart[] {
+    const list = read<unknown[]>(parkedKey);
+    return Array.isArray(list) ? list.filter((c): c is ParkedCart => isCart(c)) : [];
+  }
+
+  function saveParked(carts: ParkedCart[]) {
+    write(parkedKey, carts.length ? carts : null);
+  }
+
+  return {
+    /** The user's own open cart on this register, if any. */
+    loadCart(userId: string): Cart | null {
+      const c = read<unknown>(cartPrefix + userId);
+      return isCart(c) && c.owner.id === userId ? c : null;
+    },
+
+    saveCart(cart: Cart) {
+      write(cartPrefix + cart.owner.id, cart.lines.length || cart.customer || cart.note ? cart : null);
+    },
+
+    loadParked,
+    saveParked,
+
+    /**
+     * Open carts other users left on this register (signed out, switched user, session
+     * expired) are parked under their owner. Returns the updated held list.
+     */
+    parkOtherUsersCarts(userId: string, now: string): ParkedCart[] {
+      let parked = loadParked();
+      const keys: string[] = [];
+      try {
+        for (let i = 0; i < (storage?.length ?? 0); i++) {
+          const key = storage!.key(i);
+          if (key?.startsWith(cartPrefix) && key !== cartPrefix + userId) keys.push(key);
+        }
+      } catch {
+        return parked;
+      }
+      for (const key of keys) {
+        const c = read<unknown>(key);
+        if (isCart(c) && c.lines.length > 0 && !parked.some((p) => p.clientUuid === c.clientUuid)) {
+          parked = [{ ...c, parkedAt: now }, ...parked];
+        }
+        write(key, null);
+      }
+      if (keys.length) saveParked(parked);
+      return parked;
+    },
+  };
+}
+
+export type TillStore = ReturnType<typeof createTillStore>;
+
+export function browserStorage(): StorageLike | null {
   try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
+    return window.localStorage;
   } catch {
     return null;
   }
 }
 
-function write(key: string, value: unknown) {
+export function loadAutoPrint(): boolean {
   try {
-    if (value === null) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, JSON.stringify(value));
+    const raw = window.localStorage.getItem(autoPrintKey);
+    return raw === null ? true : raw === "true";
   } catch {
-    // Storage full or blocked: parking is best-effort on this device.
+    return true;
   }
 }
 
-function isCart(value: unknown): value is Cart {
-  const c = value as Cart | null;
-  return !!c && typeof c.clientUuid === "string" && Array.isArray(c.lines);
-}
-
-export function loadCurrentCart(registerId: string): Cart | null {
-  const c = read<unknown>(currentKey(registerId));
-  return isCart(c) ? c : null;
-}
-
-export function saveCurrentCart(registerId: string, cart: Cart) {
-  write(currentKey(registerId), cart.lines.length || cart.customer || cart.note ? cart : null);
-}
-
-export function loadParked(registerId: string): Cart[] {
-  const list = read<unknown[]>(parkedKey(registerId));
-  return Array.isArray(list) ? list.filter(isCart) : [];
-}
-
-export function saveParked(registerId: string, carts: Cart[]) {
-  write(parkedKey(registerId), carts.length ? carts : null);
-}
-
-export function loadAutoPrint(): boolean {
-  return read<boolean>(autoPrintKey) ?? true;
-}
-
 export function saveAutoPrint(value: boolean) {
-  write(autoPrintKey, value);
+  try {
+    window.localStorage.setItem(autoPrintKey, String(value));
+  } catch {
+    // ignore
+  }
 }

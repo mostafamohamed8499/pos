@@ -477,7 +477,12 @@
       "items": "{count} items",
       "discard": "Discard",
       "confirmDiscard": "Confirm",
-      "resume": "Resume"
+      "resume": "Resume",
+      "parkedByMe": "Held by you",
+      "parkedBy": "Held by {name}",
+      "someone": "another cashier",
+      "takeoverDescription": "{name} held this order. Resuming it needs a manager's PIN and is recorded in the audit log.",
+      "takenOver": "Resumed {name}'s order with manager approval"
     },
     "receipts": {
       "title": "Receipts",
@@ -563,7 +568,16 @@
       "replay_mismatch": "This order was already sold (the connection dropped before the confirmation). Here is its receipt; check the cart before selling again.",
       "unexpected": "The sale failed with an unexpected error."
     },
-    "scanIgnored": "Scan ignored during payment."
+    "scanIgnored": "Scan ignored during payment.",
+    "tab": {
+      "checking": "Checking for other open sell screens…",
+      "busyTitle": "The sell screen is open in another tab",
+      "busyDescription": "{register} is already open in another tab on this device. A register can be open in one tab only, so no order gets lost.",
+      "lostTitle": "The sell screen moved to another tab",
+      "lostDescription": "{register} was opened in another tab. The current order is saved and shows up there.",
+      "useHere": "Use here instead",
+      "useHereHint": "The other tab stops selling and the saved cart moves here."
+    }
   },
   "posSettings": {
     "title": "POS settings",
@@ -571,7 +585,7 @@
     "discountDescription": "Any discount above this share of the order needs a manager's PIN.",
     "maxDiscount": "Max discount (%)",
     "scaleTitle": "Scale labels — {store}",
-    "scaleDescription": "The EAN-13 format printed by this branch's scale.",
+    "scaleDescription": "The EAN-13 format printed by this branch's scale. Weight labels are recommended: they are always priced at the current price.",
     "prefixes": "Prefixes (comma separated)",
     "pluLength": "Item code (PLU) digits",
     "valueKind": "Value on the label",
@@ -588,6 +602,8 @@
       "percent": "Enter a percentage from 0 to 100.",
       "scaleFormat": "Invalid format: prefixes start with 2 (2–28, not 29) and must leave 4–6 digits for the value.",
       "weakPin": "Weak PIN: use 4–6 digits, not repeated or in sequence."
-    }
+    },
+    "recommended": "(recommended)",
+    "priceNote": "Price labels: the price printed on the label is charged, even if the price per kg changed after printing. Weight labels always use the current price."
   }
 }

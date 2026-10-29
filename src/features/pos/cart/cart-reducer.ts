@@ -14,7 +14,11 @@ export type CartLine = {
   scale: { barcode: string; price: number | null } | null;
 };
 
+/** The signed-in user a cart belongs to. Only its owner sells it (others need a manager PIN to take it over). */
+export type CartOwner = { id: string; name: string | null };
+
 export type Cart = {
+  owner: CartOwner;
   /** Idempotency key of the sale. Kept across retries and parking; replaced after a sale. */
   clientUuid: string;
   lines: CartLine[];
@@ -39,10 +43,12 @@ export type CartAction =
   | { type: "load"; cart: Cart }
   /** New idempotency key for the same cart (its old key already belongs to a completed sale). */
   | { type: "rekey"; clientUuid: string }
+  /** A held order of another user, resumed with a manager's approval, now belongs to the resumer. */
+  | { type: "takeOver"; owner: CartOwner }
   | { type: "clear"; clientUuid: string; startedAt: string };
 
-export function emptyCart(clientUuid: string, startedAt: string): Cart {
-  return { clientUuid, lines: [], orderDiscount: null, customer: null, note: "", approvalId: null, startedAt };
+export function emptyCart(clientUuid: string, startedAt: string, owner: CartOwner): Cart {
+  return { owner, clientUuid, lines: [], orderDiscount: null, customer: null, note: "", approvalId: null, startedAt };
 }
 
 /** Price of a line before discounts. */
@@ -138,7 +144,9 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
       return action.cart;
     case "rekey":
       return { ...cart, clientUuid: action.clientUuid, approvalId: null };
+    case "takeOver":
+      return { ...cart, owner: action.owner, approvalId: null };
     case "clear":
-      return emptyCart(action.clientUuid, action.startedAt);
+      return emptyCart(action.clientUuid, action.startedAt, cart.owner);
   }
 }

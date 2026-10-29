@@ -16,7 +16,7 @@ const pepsi = variant({});
 const almond = variant({ variantId: "v2", nameAr: "لوز", sellBy: "weight", unitPrice: 48000 });
 
 describe("cartReducer", () => {
-  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z");
+  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z", { id: "user-a", name: "Mona" });
 
   it("merges taps on the same unit item", () => {
     let c = cartReducer(start, { type: "add", variant: pepsi, quantity: 1, key: "a" });
@@ -112,7 +112,7 @@ describe("scan detector", () => {
 });
 
 describe("review regressions", () => {
-  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z");
+  const start = emptyCart("uuid-1", "2026-10-29T10:00:00Z", { id: "user-a", name: "Mona" });
 
   it("re-derives the grams of a price label when the price per kg changes", () => {
     const cumin = variant({ variantId: "v4", sellBy: "weight", unitPrice: 4004 });

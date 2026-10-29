@@ -76,7 +76,7 @@ export async function loadPosState(ctx: AppContext): Promise<PosState> {
       },
       register: { id: register.id, name: register.name, code: register.code },
       shift: { id: shift.id, openedAt: shift.opened_at, openedByName: openerRes.data?.full_name ?? null },
-      cashierName: ctx.user.fullName ?? ctx.user.email,
+      user: { id: ctx.user.id, name: ctx.user.fullName ?? ctx.user.email },
       maxCashierDiscountBp: orgRes.data.max_cashier_discount_bp,
       pricesIncludeTax: orgRes.data.prices_include_tax,
       categories: categoriesRes.data.map((c) => ({ id: c.id, nameAr: c.name_ar, nameEn: c.name_en })),

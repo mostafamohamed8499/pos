@@ -180,6 +180,26 @@ export async function requestApproval(input: {
   return r.ok && r.approval_id ? { ok: true, approvalId: r.approval_id } : { ok: false, reason: r.reason ?? "wrong_pin" };
 }
 
+/** Records a manager-approved takeover of another user's held order (audit_log: held_order.resume). */
+export async function approveHeldOrder(input: {
+  storeId: string;
+  cartUuid: string;
+  ownerUserId: string;
+  approverMemberId: string;
+  pin: string;
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const { data, error } = await supabase().rpc("approve_held_order", {
+    p_store_id: input.storeId,
+    p_cart_uuid: input.cartUuid,
+    p_owner_user_id: input.ownerUserId,
+    p_approver_member_id: input.approverMemberId,
+    p_pin: input.pin,
+  });
+  if (error) return { ok: false, reason: error.hint || "network" };
+  const r = data as { ok: boolean; reason?: string };
+  return r.ok ? { ok: true } : { ok: false, reason: r.reason ?? "wrong_pin" };
+}
+
 /** Phone prefix or name match, active customers of the org. */
 export async function searchCustomers(orgId: string, query: string): Promise<PosCustomer[]> {
   const q = query.trim().replace(/[%_\\,()]/g, "");

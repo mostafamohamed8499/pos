@@ -37,7 +37,8 @@ export type PosContext = {
     receiptHeader: string | null; receiptFooter: string | null; scaleFormat: unknown };
   register: { id: string; name: string; code: string };
   shift: { id: string; openedAt: string; openedByName: string | null };
-  cashierName: string | null;
+  /** The signed-in user: owner of the open cart. */
+  user: { id: string; name: string | null };
   maxCashierDiscountBp: number;
   pricesIncludeTax: boolean;
   categories: PosCategory[];

@@ -11,6 +11,6 @@ export default async function SellPage() {
   if (state.status === "noShift") {
     return <OpenShiftCard registerId={state.register.id} registerName={state.register.name} storeName={state.storeName} />;
   }
-  // Remount on register/shift change so the cart and parked orders reload for that register.
-  return <SellScreenLoader key={`${state.pos.register.id}:${state.pos.shift.id}`} pos={state.pos} />;
+  // Remount on register, shift or user change: the open cart belongs to the signed-in user.
+  return <SellScreenLoader key={`${state.pos.register.id}:${state.pos.shift.id}:${state.pos.user.id}`} pos={state.pos} />;
 }

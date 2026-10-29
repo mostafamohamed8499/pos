@@ -136,11 +136,18 @@ export function PosSettingsForm({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="weight">{t("valueWeight")}</SelectItem>
+                  <SelectItem value="weight">
+                    {t("valueWeight")} {t("recommended")}
+                  </SelectItem>
                   <SelectItem value="price">{t("valuePrice")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
+            {value === "price" && (
+              <p role="note" className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950 sm:col-span-3 dark:bg-amber-950 dark:text-amber-100">
+                {t("priceNote")}
+              </p>
+            )}
             <p className={formatValid ? "text-sm text-muted-foreground sm:col-span-3" : "text-sm text-destructive sm:col-span-3"}>
               {formatValid
                 ? t("layout", {

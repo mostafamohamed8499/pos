@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowRightIcon, KeyboardIcon, PrinterIcon, ReceiptTextIcon, SettingsIcon } from "lucide-react";
+import { ArrowRightIcon, KeyboardIcon, LogOutIcon, PrinterIcon, ReceiptTextIcon, SettingsIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { LocaleSwitcher } from "@/components/layout/locale-switcher";
+import { signOut } from "@/features/auth/actions";
 import type { Locale } from "@/i18n/config";
 import { formatDateTime } from "@/lib/format";
 import type { PosContext } from "../types";
@@ -17,14 +18,18 @@ export function PosTopBar({
   onHelp,
   autoPrint,
   onAutoPrint,
+  onSignOut,
 }: {
   pos: PosContext;
   onReceipts: () => void;
   onHelp: () => void;
   autoPrint: boolean;
   onAutoPrint: (value: boolean) => void;
+  /** Runs before sign-out (parks the open cart under its owner). */
+  onSignOut: () => void;
 }) {
   const t = useTranslations("pos");
+  const tCommon = useTranslations("common");
   const locale = useLocale() as Locale;
   return (
     <header className="flex items-center gap-2 border-b px-2 py-1.5">
@@ -64,6 +69,12 @@ export function PosTopBar({
         </Link>
       </Button>
       <LocaleSwitcher />
+      <form action={signOut} onSubmit={onSignOut}>
+        <Button type="submit" variant="ghost" size="sm">
+          <LogOutIcon className="rtl:-scale-x-100" />
+          <span className="max-lg:sr-only">{tCommon("signOut")}</span>
+        </Button>
+      </form>
     </header>
   );
 }

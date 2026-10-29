@@ -14,7 +14,9 @@ Status: **Approved (2026-10-27) and implemented (2026-10-29).** Deviations from 
   - scale PLUs could not be set in the app → PLU field in the product form + `save_product`;
   - price-label grams follow a price change; tax changes refresh the cart; scans are swallowed in the payment dialog;
     cash more than 2,000 EGP over due is refused; reprints read the tax mode from the order; approvers never shown by email.
-  - Not done: PLU column in import/export; two browser tabs on one register can overwrite each other's held carts.
+- Before merge (2026-10-29, `…0014_pos_tills`): PLU column in import/export; carts belong to the signed-in user
+  (auto-park on sign-out / user switch, held orders show who parked them, resuming another user's needs a manager PIN and is
+  audited); one active POS tab per register (Web Locks, "use here instead" takeover); weight labels recommended in settings.
 
 ## Context
 Phases 1–2 shipped the schema, RLS, catalog and inventory. Shops still can't sell. Phase 3 adds the cashier

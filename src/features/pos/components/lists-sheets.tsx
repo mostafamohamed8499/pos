@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { PlayIcon, ReceiptTextIcon, Trash2Icon } from "lucide-react";
+import { PlayIcon, ReceiptTextIcon, ShieldCheckIcon, Trash2Icon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDirection } from "@/components/ui/direction";
@@ -11,11 +11,13 @@ import type { Locale } from "@/i18n/config";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { formatEgp } from "@/lib/money";
 import { recentReceipts, type ReceiptSummary } from "../api";
-import { priceCart, type Cart } from "../cart/cart-reducer";
+import { priceCart } from "../cart/cart-reducer";
+import type { ParkedCart } from "../parked";
 
 /** Held carts on this register: resume or discard. */
 export function ParkedSheet({
   open,
+  userId,
   carts,
   pricesIncludeTax,
   onClose,
@@ -23,11 +25,13 @@ export function ParkedSheet({
   onDiscard,
 }: {
   open: boolean;
-  carts: Cart[];
+  /** The signed-in user: their own orders resume directly; others' need a manager PIN. */
+  userId: string;
+  carts: ParkedCart[];
   pricesIncludeTax: boolean;
   onClose: () => void;
-  onResume: (cart: Cart) => void;
-  onDiscard: (cart: Cart) => void;
+  onResume: (cart: ParkedCart) => void;
+  onDiscard: (cart: ParkedCart) => void;
 }) {
   const t = useTranslations("pos.parked");
   const locale = useLocale() as Locale;
@@ -52,10 +56,13 @@ export function ParkedSheet({
                 </div>
                 <div className="text-sm text-muted-foreground">
                   {t("items", { count: formatNumber(c.lines.length, locale) })} ·{" "}
-                  {formatDateTime(c.startedAt, locale, { timeStyle: "short" })}
+                  {formatDateTime(c.parkedAt, locale, { timeStyle: "short" })}
+                </div>
+                <div className={c.owner.id === userId ? "text-sm text-muted-foreground" : "text-sm font-medium text-amber-700 dark:text-amber-400"}>
+                  {c.owner.id === userId ? t("parkedByMe") : t("parkedBy", { name: c.owner.name ?? t("someone") })}
                 </div>
               </div>
-              {confirming === c.clientUuid ? (
+              {c.owner.id !== userId ? null : confirming === c.clientUuid ? (
                 <Button variant="destructive" onClick={() => onDiscard(c)}>
                   {t("confirmDiscard")}
                 </Button>
@@ -64,8 +71,8 @@ export function ParkedSheet({
                   <Trash2Icon />
                 </Button>
               )}
-              <Button className="h-11" onClick={() => onResume(c)}>
-                <PlayIcon className="rtl:-scale-x-100" />
+              <Button className="h-11" variant={c.owner.id === userId ? "default" : "outline"} onClick={() => onResume(c)}>
+                {c.owner.id === userId ? <PlayIcon className="rtl:-scale-x-100" /> : <ShieldCheckIcon />}
                 {t("resume")}
               </Button>
             </li>

@@ -1,37 +1,40 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { ShieldCheckIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { Locale } from "@/i18n/config";
-import { formatEgp } from "@/lib/money";
-import { listApprovers, requestApproval, type Approver } from "../api";
+import { listApprovers, type Approver } from "../api";
 import { Keypad } from "./keypad";
 
-/** Manager/owner approves a cashier discount above the limit: pick the approver, enter their PIN. */
+export type ApprovalResult = { ok: true; approvalId?: string } | { ok: false; reason: string };
+
+/**
+ * Manager/owner approval: pick the approver, enter their PIN. The caller decides what is being
+ * approved (a discount above the cashier limit, or resuming another cashier's held order).
+ */
 export function ApprovalDialog({
   open,
   storeId,
-  clientUuid,
-  amount,
+  description,
+  onSubmit,
   onClose,
   onApproved,
 }: {
   open: boolean;
   storeId: string;
-  clientUuid: string;
-  amount: number;
+  description: string;
+  onSubmit: (approverMemberId: string, pin: string) => Promise<ApprovalResult>;
   onClose: () => void;
-  onApproved: (approvalId: string) => void;
+  onApproved: (approvalId: string | null) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-sm">
         {open && (
-          <ApprovalForm storeId={storeId} clientUuid={clientUuid} amount={amount} onClose={onClose} onApproved={onApproved} />
+          <ApprovalForm storeId={storeId} description={description} onSubmit={onSubmit} onClose={onClose} onApproved={onApproved} />
         )}
       </DialogContent>
     </Dialog>
@@ -40,21 +43,20 @@ export function ApprovalDialog({
 
 function ApprovalForm({
   storeId,
-  clientUuid,
-  amount,
+  description,
+  onSubmit,
   onClose,
   onApproved,
 }: {
   storeId: string;
-  clientUuid: string;
-  amount: number;
+  description: string;
+  onSubmit: (approverMemberId: string, pin: string) => Promise<ApprovalResult>;
   onClose: () => void;
-  onApproved: (approvalId: string) => void;
+  onApproved: (approvalId: string | null) => void;
 }) {
   const t = useTranslations("pos.approval");
   const tPos = useTranslations("pos");
   const tRoles = useTranslations("roles");
-  const locale = useLocale() as Locale;
   const [approvers, setApprovers] = useState<Approver[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [pin, setPin] = useState("");
@@ -79,8 +81,8 @@ function ApprovalForm({
   function submit() {
     if (!selected || pin.length < 4) return;
     startTransition(async () => {
-      const res = await requestApproval({ storeId, clientUuid, approverMemberId: selected, pin, amount });
-      if (res.ok) return onApproved(res.approvalId);
+      const res = await onSubmit(selected, pin);
+      if (res.ok) return onApproved(res.approvalId ?? null);
       setPin("");
       setError(["wrong_pin", "locked", "no_pin", "not_approver", "too_many_attempts"].includes(res.reason) ? res.reason : "network");
     });
@@ -99,7 +101,7 @@ function ApprovalForm({
           <ShieldCheckIcon className="size-5" />
           {t("title")}
         </DialogTitle>
-        <DialogDescription>{t("description", { amount: formatEgp(amount, locale) })}</DialogDescription>
+        <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
 
       {approvers === null ? (

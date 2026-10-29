@@ -235,14 +235,14 @@ isOneToOne: false
                   ]
                 },"orders": {
                   Row: {
-                    "change_due": number,"client_created_at": string | null,"client_uuid": string,"completed_at": string | null,"created_at": string,"created_by": string,"customer_id": string | null,"discount_approved_by": string | null,"discount_total": number,"id": string,"note": string | null,"order_discount_amount": number,"org_id": string,"paid_total": number,"receipt_number": string,"receipt_seq": number | null,"register_id": string,"returned_total": number,"shift_id": string | null,"status": Database["public"]['Enums']["order_status"],"store_id": string,"subtotal": number,"tax_total": number,"total": number,"updated_at": string,"void_reason": string | null,"voided_at": string | null,"voided_by": string | null
+                    "change_due": number,"client_created_at": string | null,"client_uuid": string,"completed_at": string | null,"created_at": string,"created_by": string,"customer_id": string | null,"discount_approved_by": string | null,"discount_total": number,"id": string,"note": string | null,"order_discount_amount": number,"org_id": string,"paid_total": number,"receipt_number": string,"receipt_seq": number | null,"register_id": string,"request_hash": string | null,"returned_total": number,"shift_id": string | null,"status": Database["public"]['Enums']["order_status"],"store_id": string,"subtotal": number,"tax_total": number,"total": number,"updated_at": string,"void_reason": string | null,"voided_at": string | null,"voided_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "change_due"?: number,"client_created_at"?: string | null,"client_uuid": string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string,"customer_id"?: string | null,"discount_approved_by"?: string | null,"discount_total"?: number,"id"?: string,"note"?: string | null,"order_discount_amount"?: number,"org_id": string,"paid_total"?: number,"receipt_number": string,"receipt_seq"?: number | null,"register_id": string,"returned_total"?: number,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["order_status"],"store_id": string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"updated_at"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                    "change_due"?: number,"client_created_at"?: string | null,"client_uuid": string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string,"customer_id"?: string | null,"discount_approved_by"?: string | null,"discount_total"?: number,"id"?: string,"note"?: string | null,"order_discount_amount"?: number,"org_id": string,"paid_total"?: number,"receipt_number": string,"receipt_seq"?: number | null,"register_id": string,"request_hash"?: string | null,"returned_total"?: number,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["order_status"],"store_id": string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"updated_at"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
                   }
                   Update: {
-                    "change_due"?: number,"client_created_at"?: string | null,"client_uuid"?: string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string,"customer_id"?: string | null,"discount_approved_by"?: string | null,"discount_total"?: number,"id"?: string,"note"?: string | null,"order_discount_amount"?: number,"org_id"?: string,"paid_total"?: number,"receipt_number"?: string,"receipt_seq"?: number | null,"register_id"?: string,"returned_total"?: number,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["order_status"],"store_id"?: string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"updated_at"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                    "change_due"?: number,"client_created_at"?: string | null,"client_uuid"?: string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string,"customer_id"?: string | null,"discount_approved_by"?: string | null,"discount_total"?: number,"id"?: string,"note"?: string | null,"order_discount_amount"?: number,"org_id"?: string,"paid_total"?: number,"receipt_number"?: string,"receipt_seq"?: number | null,"register_id"?: string,"request_hash"?: string | null,"returned_total"?: number,"shift_id"?: string | null,"status"?: Database["public"]['Enums']["order_status"],"store_id"?: string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"updated_at"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -655,6 +655,9 @@ isOneToOne: false
 { Args: { "p_client_uuid"?: string,"p_note"?: string,"p_quantity": number,"p_reason": string,"p_store_id": string,"p_unit_cost"?: number,"p_variant_id": string }; Returns: {
               "movement_id": string,"on_hand": number,"qty_delta": number
             }[]
+                           },
+"approve_held_order":
+{ Args: { "p_approver_member_id": string,"p_cart_uuid": string,"p_owner_user_id": string,"p_pin": string,"p_store_id": string }; Returns: Json
                            },
 "catalog_conflicts":
 { Args: { "p_barcodes": (string)[],"p_org_id": string,"p_skus": (string)[] }; Returns: {

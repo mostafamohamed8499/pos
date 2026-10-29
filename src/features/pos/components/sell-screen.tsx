@@ -21,10 +21,10 @@ import type { Locale } from "@/i18n/config";
 import { formatEgp } from "@/lib/money";
 import { gramsForPrice, needsApproval } from "@/lib/pricing";
 import { DEFAULT_SCALE_FORMAT, isValidScaleFormat, parseScaleBarcode } from "@/lib/scale-barcode";
-import { completeOrder, findCode, loadOrderForReceipt, refreshVariants, salePayload, SaleError } from "../api";
-import { cartReducer, emptyCart, priceCart, type Cart } from "../cart/cart-reducer";
+import { approveHeldOrder, completeOrder, findCode, requestApproval, loadOrderForReceipt, refreshVariants, salePayload, SaleError } from "../api";
+import { cartReducer, emptyCart, priceCart, type CartOwner } from "../cart/cart-reducer";
 import { errorKey } from "../format";
-import { loadAutoPrint, loadCurrentCart, loadParked, saveAutoPrint, saveCurrentCart, saveParked } from "../parked";
+import { browserStorage, createTillStore, loadAutoPrint, saveAutoPrint, type ParkedCart } from "../parked";
 import type { TenderLine } from "../payments";
 import { useBrowserPrinter } from "../receipt/printer";
 import { receiptFromOrder, type ReceiptData } from "../receipt/receipt-data";
@@ -55,9 +55,10 @@ type Dialog =
   | "receipt"
   | "help"
   | "confirmNew"
+  | "takeover"
   | "cart";
 
-const newCart = () => emptyCart(crypto.randomUUID(), new Date().toISOString());
+const newCart = (owner: CartOwner) => emptyCart(crypto.randomUUID(), new Date().toISOString(), owner);
 
 function parseDetail(detail: string | null): { order_id?: string } | null {
   try {
@@ -79,9 +80,17 @@ export function SellScreen({ pos }: { pos: PosContext }) {
   const registerId = pos.register.id;
   const scaleFormat = isValidScaleFormat(pos.store.scaleFormat) ? pos.store.scaleFormat : DEFAULT_SCALE_FORMAT;
 
+  const me = pos.user;
+  const till = useMemo(() => createTillStore(browserStorage(), registerId), [registerId]);
   // Rendered in the browser only (see sell-screen-loader), so device storage can seed state directly.
-  const [cart, dispatch] = useReducer(cartReducer, registerId, (id) => loadCurrentCart(id) ?? newCart());
-  const [parked, setParked] = useState<Cart[]>(() => loadParked(registerId));
+  // The open cart is the signed-in user's own; carts other users left open here are parked under them.
+  const [parked, setParked] = useState<ParkedCart[]>(() => till.parkOtherUsersCarts(me.id, new Date().toISOString()));
+  const [cart, dispatch] = useReducer(cartReducer, me, (owner) => {
+    const open = till.loadCart(owner.id);
+    // A cart that is also held (e.g. sign-out raced the save) is resumed from the held list instead.
+    return open && !parked.some((p) => p.clientUuid === open.clientUuid) ? open : newCart(owner);
+  });
+  const [takingOver, setTakingOver] = useState<ParkedCart | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [weighing, setWeighing] = useState<PosVariant | null>(null);
@@ -99,8 +108,8 @@ export function SellScreen({ pos }: { pos: PosContext }) {
     isCashier && !cart.approvalId && needsApproval(priced.discountTotal, priced.subtotal, pos.maxCashierDiscountBp);
 
   useEffect(() => {
-    saveCurrentCart(registerId, cart);
-  }, [registerId, cart]);
+    till.saveCart(cart);
+  }, [till, cart]);
 
   const close = useCallback(() => setDialog(null), []);
 
@@ -190,30 +199,45 @@ export function SellScreen({ pos }: { pos: PosContext }) {
   // ---------------------------------------------------------------------------
   // Order actions
   // ---------------------------------------------------------------------------
-  function park() {
-    if (cart.lines.length === 0) return;
-    const next = [cart, ...parked.filter((c) => c.clientUuid !== cart.clientUuid)];
+  function updateParked(next: ParkedCart[]) {
     setParked(next);
-    saveParked(registerId, next);
-    dispatch({ type: "clear", clientUuid: crypto.randomUUID(), startedAt: new Date().toISOString() });
-    setSelectedKey(null);
-    toast.success(t("parkedToast"));
+    till.saveParked(next);
   }
 
-  function resume(c: Cart) {
+  /** Parks the open cart under its owner. Returns false when there was nothing to park. */
+  function park(silent = false) {
+    if (cart.lines.length === 0) return false;
+    updateParked([{ ...cart, parkedAt: new Date().toISOString() }, ...parked.filter((c) => c.clientUuid !== cart.clientUuid)]);
+    // Written now, not in the effect: sign-out navigates away right after parking.
+    const fresh = newCart(me);
+    till.saveCart(fresh);
+    dispatch({ type: "load", cart: fresh });
+    setSelectedKey(null);
+    if (!silent) toast.success(t("parkedToast"));
+    return true;
+  }
+
+  /** Resumes a held order. Another user's needs a manager PIN first (see approve_held_order). */
+  function resume(c: ParkedCart, approved = false) {
+    if (c.owner.id !== me.id && !approved) {
+      setTakingOver(c);
+      setDialog("takeover");
+      return;
+    }
     let next = parked.filter((p) => p.clientUuid !== c.clientUuid);
-    if (cart.lines.length > 0) next = [cart, ...next];
-    setParked(next);
-    saveParked(registerId, next);
-    dispatch({ type: "load", cart: c });
+    if (cart.lines.length > 0) next = [{ ...cart, parkedAt: new Date().toISOString() }, ...next];
+    updateParked(next);
+    const { parkedAt: _parkedAt, ...held } = c;
+    void _parkedAt;
+    dispatch({ type: "load", cart: { ...held, owner: me, approvalId: null } });
     setSelectedKey(c.lines.at(-1)?.key ?? null);
     close();
   }
 
-  function discardParked(c: Cart) {
-    const next = parked.filter((p) => p.clientUuid !== c.clientUuid);
-    setParked(next);
-    saveParked(registerId, next);
+  /** Only the cashier who parked an order can discard it. */
+  function discardParked(c: ParkedCart) {
+    if (c.owner.id !== me.id) return;
+    updateParked(parked.filter((p) => p.clientUuid !== c.clientUuid));
   }
 
   function newOrder(confirmed = false) {
@@ -226,6 +250,8 @@ export function SellScreen({ pos }: { pos: PosContext }) {
 
   function pay() {
     if (cart.lines.length === 0 || submitting) return;
+    // Never sell a cart that belongs to someone else (it can only get here by resuming with approval).
+    if (cart.owner.id !== me.id) return;
     if (approvalNeeded) {
       setAfterApproval(true);
       setDialog("approval");
@@ -413,6 +439,10 @@ export function SellScreen({ pos }: { pos: PosContext }) {
     <div className="flex h-dvh flex-col bg-background">
       <PosTopBar
         pos={pos}
+        onSignOut={() => {
+          // The open cart is parked under its owner before the till changes hands.
+          park(true);
+        }}
         onReceipts={() => setDialog("receipts")}
         onHelp={() => setDialog("help")}
         autoPrint={autoPrint}
@@ -482,8 +512,10 @@ export function SellScreen({ pos }: { pos: PosContext }) {
       <ApprovalDialog
         open={dialog === "approval"}
         storeId={pos.store.id}
-        clientUuid={cart.clientUuid}
-        amount={priced.discountTotal}
+        description={t("approval.description", { amount: formatEgp(priced.discountTotal, locale) })}
+        onSubmit={(approverMemberId, pin) =>
+          requestApproval({ storeId: pos.store.id, clientUuid: cart.clientUuid, approverMemberId, pin, amount: priced.discountTotal })
+        }
         onClose={() => {
           setAfterApproval(false);
           close();
@@ -493,6 +525,30 @@ export function SellScreen({ pos }: { pos: PosContext }) {
           toast.success(t("approval.approved"));
           setDialog(afterApproval ? "payment" : null);
           setAfterApproval(false);
+        }}
+      />
+      <ApprovalDialog
+        open={dialog === "takeover" && !!takingOver}
+        storeId={pos.store.id}
+        description={t("parked.takeoverDescription", { name: takingOver?.owner.name ?? t("parked.someone") })}
+        onSubmit={(approverMemberId, pin) =>
+          approveHeldOrder({
+            storeId: pos.store.id,
+            cartUuid: takingOver!.clientUuid,
+            ownerUserId: takingOver!.owner.id,
+            approverMemberId,
+            pin,
+          })
+        }
+        onClose={() => {
+          setTakingOver(null);
+          setDialog("parked");
+        }}
+        onApproved={() => {
+          const held = takingOver!;
+          setTakingOver(null);
+          resume(held, true);
+          toast.success(t("parked.takenOver", { name: held.owner.name ?? t("parked.someone") }));
         }}
       />
       <PaymentDialog
@@ -514,6 +570,7 @@ export function SellScreen({ pos }: { pos: PosContext }) {
       />
       <ParkedSheet
         open={dialog === "parked"}
+        userId={me.id}
         carts={parked}
         pricesIncludeTax={pos.pricesIncludeTax}
         onClose={close}
