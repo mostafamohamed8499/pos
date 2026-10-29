@@ -22,6 +22,11 @@ export function forgetKeys() {
   unlocked.clear();
 }
 
+/** A key the member just made (set their PIN on this till): usable at once, before the next pull. */
+export function rememberKey(memberId: string, key: CryptoKey, keyId: string) {
+  unlocked.set(memberId, { key, keyId });
+}
+
 /** Checks a member's PIN against their wrapped key, with the local throttle. */
 export async function verifyPin(
   db: PosDb,

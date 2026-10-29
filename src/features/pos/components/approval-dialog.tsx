@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { MemberRow } from "../offline/db";
+import { normalizeNumberInput } from "@/lib/numbers";
 import { Keypad } from "./keypad";
 
 export type ApprovalResult = { ok: true } | { ok: false; reason: string };
@@ -20,12 +21,15 @@ export function ApprovalDialog({
   open,
   approvers,
   description,
+  emptyText,
   onSubmit,
   onClose,
   onApproved,
 }: {
   open: boolean;
   approvers: MemberRow[];
+  /** Shown when nobody can approve (default: no manager has a PIN). */
+  emptyText?: string;
   description: string;
   onSubmit: (approverMemberId: string, pin: string) => Promise<ApprovalResult>;
   onClose: () => void;
@@ -35,7 +39,14 @@ export function ApprovalDialog({
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-sm">
         {open && (
-          <ApprovalForm approvers={approvers} description={description} onSubmit={onSubmit} onClose={onClose} onApproved={onApproved} />
+          <ApprovalForm
+            approvers={approvers}
+            description={description}
+            emptyText={emptyText}
+            onSubmit={onSubmit}
+            onClose={onClose}
+            onApproved={onApproved}
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -45,12 +56,14 @@ export function ApprovalDialog({
 function ApprovalForm({
   approvers,
   description,
+  emptyText,
   onSubmit,
   onClose,
   onApproved,
 }: {
   approvers: MemberRow[];
   description: string;
+  emptyText?: string;
   onSubmit: (approverMemberId: string, pin: string) => Promise<ApprovalResult>;
   onClose: () => void;
   onApproved: () => void;
@@ -70,7 +83,11 @@ function ApprovalForm({
       const res = await onSubmit(selected, pin);
       if (res.ok) return onApproved();
       setPin("");
-      setError(["wrong_pin", "locked", "blocked", "no_key", "not_approver"].includes(res.reason) ? res.reason : "wrong_pin");
+      setError(
+        ["wrong_pin", "locked", "blocked", "no_key", "not_approver", "no_pin", "too_many_attempts", "not_enrolled", "offline_cap"].includes(res.reason)
+          ? res.reason
+          : "unexpected",
+      );
     });
   }
 
@@ -91,7 +108,7 @@ function ApprovalForm({
       </DialogHeader>
 
       {approvers.length === 0 ? (
-        <p className="text-sm text-destructive">{t("noApprovers")}</p>
+        <p className="text-sm text-destructive">{emptyText ?? t("noApprovers")}</p>
       ) : (
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("approver")}>
           {approvers.map((a) => (
@@ -123,7 +140,7 @@ function ApprovalForm({
         placeholder={t("pin")}
         aria-label={t("pin")}
         value={pin}
-        onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+        onChange={(e) => setPin(normalizeNumberInput(e.target.value).replace(/\D/g, "").slice(0, 6))}
         className="h-12 text-center text-2xl tracking-widest"
       />
       <Keypad

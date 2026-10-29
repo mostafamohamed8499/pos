@@ -7,11 +7,11 @@ import type { WrappedKey } from "./db";
 // (private.verify_proof). A wrong PIN fails the AES-GCM tag, so the PIN is never stored anywhere.
 //
 // Messages signed (must match the SQL exactly):
-//   sale     "sale|{client_uuid}|{register_id}|{acting_member_id}|{expected_total}"
+//   sale     "sale|{client_uuid}|{register_id}|{acting_member_id}|{expected_total}|{saleDigest}"
 //   approve  "approve|{client_uuid}|{amount}"
 //   hold     "hold|{cart_uuid}|{member_id}|{base_version}"
 //   resume / discard  "{action}|{cart_uuid}|{member_id}"
-//   takeover "takeover|{cart_uuid}|{new_member_id}"
+//   takeover "takeover|{resume|discard}|{cart_uuid}|{new_member_id}"
 
 export const PBKDF2_ITERATIONS = 600_000;
 
@@ -84,13 +84,42 @@ export async function sign(key: CryptoKey, message: string): Promise<string> {
   return toHex(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
 }
 
+type DigestLine = {
+  variant_id: string;
+  quantity: number;
+  unit_price: number;
+  tax_rate_bp?: number | null;
+  discount?: { kind: string; value: number } | null;
+  scale_barcode?: string | null;
+};
+type DigestPayment = { method: string; amount: number; tendered?: number | null };
+
+/**
+ * What a sale signature covers beyond its key, register, member and total: lines, order discount,
+ * payments and device time, exactly as sent. Same string as private.sale_digest (SQL).
+ */
+export function saleDigest(p: {
+  lines: DigestLine[];
+  order_discount?: { kind: string; value: number } | null;
+  payments?: DigestPayment[];
+  client_created_at?: string | null;
+}): string {
+  const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+  const lines = p.lines
+    .map((l) => [l.variant_id, l.quantity, l.unit_price, s(l.tax_rate_bp), s(l.discount?.kind), s(l.discount?.value), s(l.scale_barcode)].join(":"))
+    .join(";");
+  const discount = `${s(p.order_discount?.kind)}:${s(p.order_discount?.value)}`;
+  const payments = (p.payments ?? []).map((x) => [x.method, x.amount, s(x.tendered)].join(":")).join(";");
+  return [lines, discount, payments, s(p.client_created_at)].join("|");
+}
+
 export const proofMessage = {
-  sale: (clientUuid: string, registerId: string, memberId: string, expectedTotal: number) =>
-    `sale|${clientUuid}|${registerId}|${memberId}|${expectedTotal}`,
+  sale: (clientUuid: string, registerId: string, memberId: string, expectedTotal: number, digest: string) =>
+    `sale|${clientUuid}|${registerId}|${memberId}|${expectedTotal}|${digest}`,
   approve: (clientUuid: string, amount: number) => `approve|${clientUuid}|${amount}`,
   hold: (cartUuid: string, memberId: string, baseVersion: number) => `hold|${cartUuid}|${memberId}|${baseVersion}`,
   update: (action: "resume" | "discard", cartUuid: string, memberId: string) => `${action}|${cartUuid}|${memberId}`,
-  takeover: (cartUuid: string, newMemberId: string) => `takeover|${cartUuid}|${newMemberId}`,
+  takeover: (action: "resume" | "discard", cartUuid: string, newMemberId: string) => `takeover|${action}|${cartUuid}|${newMemberId}`,
 };
 
 // ---------------------------------------------------------------------------

@@ -15,6 +15,9 @@ N=${N:-10}
 REGISTER=$("${PSQL[@]}" -c "select id from registers where store_id = '$STORE' and code = 'R1'")
 SHIFT=$("${PSQL[@]}" -c "select set_config('request.jwt.claims', '{\"sub\":\"$OWNER\",\"role\":\"authenticated\"}', false);
   set role authenticated; select public.open_shift('$REGISTER', 0);" | tail -1)
+# The till claims the register first: device mode needs a device that holds it (moves it here, as an owner).
+"${PSQL[@]}" -c "select set_config('request.jwt.claims', '{\"sub\":\"$OWNER\",\"role\":\"authenticated\"}', false);
+  set role authenticated; select public.claim_register('$REGISTER', '$DEVICE', true);" > /dev/null
 SEQ=$("${PSQL[@]}" -c "select private.register_last_seq('$REGISTER') + 1")
 read -r VARIANT PRICE < <("${PSQL[@]}" -F ' ' -c "select id, price from product_variants where sku = 'DRK-WTR-600'")
 

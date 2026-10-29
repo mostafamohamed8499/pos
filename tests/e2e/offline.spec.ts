@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { CASHIER, newDevice, openTill, OWNER, sell, sql, STORE, tillState, unlock, waitSynced } from "./till";
 
 // The Phase 4 promise: a till sells all day without internet, and no sale is lost or duplicated.
@@ -150,22 +150,35 @@ test("price changed while the till is offline: the sale keeps the old price and 
   await context.close();
 });
 
-test("offline: manager approves a discount with their PIN, then switches in and sells", async ({ browser }) => {
-  const context = await newDevice(browser);
-  const page = await context.newPage();
-  await openTill(page);
-  await context.setOffline(true);
+async function enrollOwner(page: Page) {
+  // While online, the owner sets up this till once (server checks the PIN), then the cashier is back.
+  await page.getByRole("button", { name: "Switch user" }).click();
+  await unlock(page, OWNER);
+  await page.getByRole("button", { name: "Switch user" }).click();
+  await unlock(page, CASHIER);
+}
 
-  // Cashier: 50% order discount → owner approves on the till.
+async function orderDiscount(page: Page, percent: string) {
   await page.getByRole("button", { name: new RegExp(WATER) }).first().click();
   await page.getByRole("button", { name: "Order discount" }).click();
-  await page.getByRole("dialog").getByRole("textbox").fill("50");
+  await page.getByRole("dialog").getByRole("textbox").fill(percent);
   await page.getByRole("button", { name: "Apply" }).click();
   await page.keyboard.press("F9");
   await expect(page.getByText("Manager approval")).toBeVisible();
   await page.getByRole("radio", { name: OWNER.name }).click();
   await page.getByPlaceholder("PIN").fill(OWNER.pin);
   await page.getByRole("button", { name: "Approve" }).click();
+}
+
+test("offline: an owner enrolled on the till approves a discount, then switches in and sells", async ({ browser }) => {
+  const context = await newDevice(browser);
+  const page = await context.newPage();
+  await openTill(page);
+  await enrollOwner(page);
+  await context.setOffline(true);
+
+  // Cashier: 20% order discount (above the cashier's 10%, within the 20% offline cap) → owner approves.
+  await orderDiscount(page, "20");
   await expect(page.getByRole("button", { name: /Pay and complete/ })).toBeVisible();
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "New order" }).click();
@@ -183,6 +196,28 @@ test("offline: manager approves a discount with their PIN, then switches in and 
                     from orders o where o.store_id = '${STORE}' order by o.created_at desc limit 2`).split("\n");
   expect(rows).toEqual([`${OWNER.name}|-|${CASHIER.name}`, `${CASHIER.name}|${OWNER.name}|${CASHIER.name}`]);
   expect(sql(`select count(*) from orders where receipt_number = '${ownerReceipt}'`)).toBe("1");
+  await context.close();
+});
+
+test("above the offline approval cap the till asks for the internet; online the server approves", async ({ browser }) => {
+  const context = await newDevice(browser);
+  const page = await context.newPage();
+  await openTill(page);
+  await enrollOwner(page);
+  await context.setOffline(true);
+  await orderDiscount(page, "50");
+  await expect(page.getByText("above the offline approval limit")).toBeVisible();
+
+  await context.setOffline(false);
+  await page.getByPlaceholder("PIN").fill(OWNER.pin);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByRole("button", { name: /Pay and complete/ })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "New order" }).click();
+  await waitSynced(page);
+  const row = sql(`select o.discount_total || ' ' || (select full_name from profiles where id = o.discount_approved_by)
+                   from orders o where o.store_id = '${STORE}' order by o.created_at desc limit 1`);
+  expect(row).toBe(`350 ${OWNER.name}`);
   await context.close();
 });
 

@@ -68,6 +68,8 @@ export const KNOWN_ERRORS = [
   "not_owner",
   "gone",
   "customer_rejected",
+  "unknown_device",
+  "too_many",
   "network",
   "unexpected",
 ] as const;

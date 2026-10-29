@@ -7,7 +7,7 @@ import { CloudOffIcon, MonitorSmartphoneIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { bootTill, requestPersistence, type BootResult } from "../offline/boot";
-import { deviceId as getDeviceId, posDb, type MemberRow } from "../offline/db";
+import { deviceId as getDeviceId, posDb, type MemberRow, type TillKeyRow } from "../offline/db";
 import { useLive } from "../offline/hooks";
 import { forgetKeys, unlockedKey } from "../offline/identity";
 import { queueOpenShift } from "../offline/outbox";
@@ -47,10 +47,11 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
     };
   }, [db, registerId, deviceId, force, attempt]);
 
-  // The engine runs only in this tab (TillGuard holds the register's lock) and only once booted.
+  // The engine runs only in this tab (TillGuard holds the register's lock), once booted. A device that
+  // lost its register (moved, deactivated) still sends what it sold: push only, no pull.
   useEffect(() => {
-    if (boot?.status !== "ready") return;
-    engine.start();
+    if (!boot || boot.status === "needsOnline") return;
+    engine.start(30_000, { pushOnly: boot.status !== "ready" });
     const wake = () => void engine.run();
     const onVisible = () => document.visibilityState === "visible" && wake();
     window.addEventListener("online", wake);
@@ -66,7 +67,13 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
 
   const config = useLive(() => db.config.get("register"), [db], undefined);
   const loadedMembers = useLive<MemberRow[] | undefined>(() => db.members.toArray(), [db], undefined);
-  const members = loadedMembers ?? [];
+  const tillKeys = useLive(() => db.tillKeys.toArray(), [db], [] as TillKeyRow[]);
+  // Owners/managers sign with the key enrolled on this till (their own keys are never pulled).
+  const members = (loadedMembers ?? []).map((m) => {
+    if (m.role === "cashier") return m;
+    const key = tillKeys.find((k) => k.memberId === m.memberId);
+    return { ...m, keyId: key?.keyId ?? null, wrapped: key?.wrapped ?? null };
+  });
   const acting = useLive(() => db.session.get("acting"), [db], undefined);
   const categories = useLive(
     async () => (await db.categories.toArray()).filter((c) => c.isActive).sort((a, b) => a.sortOrder - b.sortOrder || a.nameAr.localeCompare(b.nameAr)),
@@ -75,7 +82,9 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
   );
 
   const sessionMember = members.find((m) => m.userId === session.userId) ?? null;
-  const actingMember = members.find((m) => m.memberId === acting?.memberId) ?? sessionMember;
+  // A new sign-in starts with its own user, whoever was selling under the previous one.
+  const actingMember =
+    (acting?.sessionUserId === session.userId && members.find((m) => m.memberId === acting.memberId)) || sessionMember;
   const lock = useCallback(() => {
     forgetKeys();
     setLocked(true);
@@ -150,19 +159,23 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
   }
 
   const actor = actingMember ?? sessionMember;
-  // A member with a PIN unlocks the till after every page load; someone else always needs theirs.
-  const needsPin = !!actor.wrapped && !unlockedKey(actor.memberId);
+  // Every sale is signed: the member selling unlocks the till with their PIN after every page load
+  // (the signed-in user without a PIN sets one on the lock screen first).
+  const needsPin = !unlockedKey(actor.memberId);
   if (locked || needsPin || (actor.memberId !== sessionMember.memberId && !unlockedKey(actor.memberId))) {
     return (
       <LockScreen
         db={db}
+        registerId={registerId}
+        deviceId={deviceId}
         members={members}
         sessionMemberId={sessionMember.memberId}
         initialMemberId={locked ? null : actor.memberId}
         storeName={config.store.name}
         registerName={config.register.name}
+        onPinSet={() => engine.kick(0)}
         onUnlock={(m) => {
-          void db.session.put({ key: "acting", memberId: m.memberId, since: new Date().toISOString() });
+          void db.session.put({ key: "acting", memberId: m.memberId, sessionUserId: session.userId, since: new Date().toISOString() });
           setLocked(false);
           setUnlocks((n) => n + 1);
         }}

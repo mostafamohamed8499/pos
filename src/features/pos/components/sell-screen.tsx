@@ -20,15 +20,15 @@ import type { Locale } from "@/i18n/config";
 import { formatEgp } from "@/lib/money";
 import { gramsForPrice, needsApproval } from "@/lib/pricing";
 import { DEFAULT_SCALE_FORMAT, isValidScaleFormat, parseScaleBarcode } from "@/lib/scale-barcode";
-import { PAGE_SIZE } from "../api";
 import { cartReducer, emptyCart, priceCart, type Cart, type CartOwner } from "../cart/cart-reducer";
-import { findCode, searchVariants } from "../offline/catalog";
+import { findCode, PAGE_SIZE, searchVariants } from "../offline/catalog";
 import { getMeta, type HeldRow, type SaleRow } from "../offline/db";
 import { useLive } from "../offline/hooks";
 import { verifyPin } from "../offline/identity";
 import { proofMessage, sign } from "../offline/keys";
 import { queueHeldUpdate, queueHold, queueSale } from "../offline/outbox";
 import { useTill } from "../offline/till-context";
+import { transport } from "../offline/transport";
 import { loadAutoPrint, saveAutoPrint, type ParkedCart } from "../parked";
 import type { TenderLine } from "../payments";
 import { useBrowserPrinter } from "../receipt/printer";
@@ -120,7 +120,12 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     isCashier &&
     (!cart.approval || cart.approval.amount < priced.discountTotal) &&
     needsApproval(priced.discountTotal, priced.subtotal, pos.maxCashierDiscountBp);
-  const approvers = members.filter((m) => (m.role === "owner" || m.role === "manager") && m.wrapped);
+  const approvers = members.filter((m) => m.role === "owner" || m.role === "manager");
+  // Taking over a held cart is signed with a till key (the server checks it at sync).
+  const tillApprovers = approvers.filter((m) => m.wrapped);
+  const withinOfflineCap =
+    priced.discountTotal <= config.org.maxOfflineApprovalAmount &&
+    priced.discountTotal * 10000 <= priced.subtotal * config.org.maxOfflineApprovalBp;
   const actor = { memberId: me.memberId, userId: me.id, name: me.name };
 
   // A pull changed prices or stock: show them (the open cart keeps the prices it was rung up at).
@@ -339,8 +344,9 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     dispatch({ type: "clear", clientUuid: crypto.randomUUID(), startedAt: new Date().toISOString() });
     setSelectedKey(null);
     gridRef.current?.reload();
-    const data = showReceipt(sale, true);
-    if (autoPrint) void printer.print(data);
+    const data = showReceipt(sale, !sale.alreadySold);
+    if (sale.alreadySold) toast.warning(t("alreadySold", { number: sale.receiptNumber }));
+    else if (autoPrint) void printer.print(data);
     setSubmitting(false);
   }
 
@@ -349,13 +355,37 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     if (sale) showReceipt(sale, false);
   }
 
-  /** An owner/manager enters their PIN on this till; their key signs `message`. */
+  /** An owner/manager enters their PIN on this till; their till key signs `message` (works offline). */
   async function approve(approverMemberId: string, pin: string, message: string) {
     const approver = approvers.find((m) => m.memberId === approverMemberId);
     if (!approver) return { ok: false as const, reason: "not_approver" };
+    if (!approver.wrapped) return { ok: false as const, reason: "not_enrolled" };
     const res = await verifyPin(db, approver, pin);
     if (!res.ok) return { ok: false as const, reason: res.reason };
     return { ok: true as const, keyId: res.keyId, proof: await sign(res.key, message) };
+  }
+
+  /**
+   * A discount approval: signed on the till when the approver is enrolled here and the discount is
+   * within the org's offline cap; otherwise the server checks the PIN (needs the internet).
+   */
+  async function approveDiscount(approverMemberId: string, pin: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const amount = priced.discountTotal;
+    const approver = approvers.find((m) => m.memberId === approverMemberId);
+    if (approver?.wrapped && withinOfflineCap) {
+      const res = await approve(approverMemberId, pin, proofMessage.approve(cart.clientUuid, amount));
+      if (!res.ok) return res;
+      dispatch({ type: "setApproval", approval: { approverMemberId, keyId: res.keyId, amount, proof: res.proof } });
+      return { ok: true };
+    }
+    const res = await transport.requestApproval({ storeId: pos.store.id, clientUuid: cart.clientUuid, approverMemberId, pin, amount });
+    if (!res.ok) {
+      if (res.kind !== "network") return { ok: false, reason: res.hint ?? "unexpected" };
+      return { ok: false, reason: withinOfflineCap ? "not_enrolled" : "offline_cap" };
+    }
+    if (!res.data.ok || !res.data.approval_id) return { ok: false, reason: res.data.reason ?? "wrong_pin" };
+    dispatch({ type: "setApproval", approval: { approverMemberId, amount, approvalId: res.data.approval_id } });
+    return { ok: true };
   }
 
   // ---------------------------------------------------------------------------
@@ -539,16 +569,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
         open={dialog === "approval"}
         approvers={approvers}
         description={t("approval.description", { amount: formatEgp(priced.discountTotal, locale) })}
-        onSubmit={async (approverMemberId, pin) => {
-          const res = await approve(approverMemberId, pin, proofMessage.approve(cart.clientUuid, priced.discountTotal));
-          if (res.ok) {
-            dispatch({
-              type: "setApproval",
-              approval: { approverMemberId, keyId: res.keyId, amount: priced.discountTotal, proof: res.proof },
-            });
-          }
-          return res;
-        }}
+        onSubmit={approveDiscount}
         onClose={() => {
           setAfterApproval(false);
           close();
@@ -561,10 +582,11 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
       />
       <ApprovalDialog
         open={dialog === "takeover" && !!takingOver}
-        approvers={approvers}
+        approvers={tillApprovers}
+        emptyText={t("approval.noTillApprovers")}
         description={t("parked.takeoverDescription", { name: takingOver?.owner.name ?? t("parked.someone") })}
         onSubmit={async (approverMemberId, pin) => {
-          const res = await approve(approverMemberId, pin, proofMessage.takeover(takingOver!.clientUuid, me.memberId));
+          const res = await approve(approverMemberId, pin, proofMessage.takeover("resume", takingOver!.clientUuid, me.memberId));
           if (res.ok) {
             const held = takingOver!;
             setTakingOver(null);

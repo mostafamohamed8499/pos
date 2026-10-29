@@ -5,7 +5,7 @@ import type { Cart, CartApproval } from "../cart/cart-reducer";
 import { changeDue, type TenderLine } from "../payments";
 import type { HeldRow, OutboxRow, PosDb, RegisterConfig, SaleRow } from "./db";
 import { actingFields } from "./identity";
-import { proofMessage } from "./keys";
+import { proofMessage, saleDigest } from "./keys";
 
 // Everything the till changes is written here first, in one Dexie transaction with its local
 // effect, then sent by the sync engine in order. A sale is final once queueSale resolves: the
@@ -42,6 +42,7 @@ export function salePayload(
     offline: ctx.offline,
     order_discount: cart.orderDiscount,
     approval: approvalPayload(cart.approval),
+    approval_id: cart.approval && "approvalId" in cart.approval ? cart.approval.approvalId : null,
     lines: cart.lines.map((l) => ({
       variant_id: l.variant.variantId,
       quantity: l.quantity,
@@ -62,7 +63,7 @@ export function salePayload(
 }
 
 function approvalPayload(a: CartApproval | null) {
-  return a ? { approver_member_id: a.approverMemberId, key_id: a.keyId, amount: a.amount, proof: a.proof } : null;
+  return a && "proof" in a ? { approver_member_id: a.approverMemberId, key_id: a.keyId, amount: a.amount, proof: a.proof } : null;
 }
 
 /** Records a paid sale: receipt number, outbox row, local stock. Throws if storage refuses it. */
@@ -81,36 +82,35 @@ export async function queueSale(
 ): Promise<SaleRow> {
   const { cart, payments, priced, config, seller } = input;
   if (!config.shift) throw new Error("no_shift");
+  // Signed before the transaction (WebCrypto can't run inside one); the receipt seq isn't signed.
+  const unsigned = salePayload(
+    cart,
+    {
+      storeId: config.store.id,
+      registerId: config.register.id,
+      shiftId: config.shift.id,
+      deviceId: input.deviceId,
+      receiptSeq: 0,
+      offline: input.offline,
+    },
+    priced.total,
+    payments,
+  );
   const signed = await actingFields(
     seller.memberId,
     input.sessionMemberId,
-    proofMessage.sale(cart.clientUuid, config.register.id, seller.memberId, priced.total),
+    proofMessage.sale(cart.clientUuid, config.register.id, seller.memberId, priced.total, saleDigest(unsigned)),
   );
 
-  return db.transaction("rw", [db.counter, db.outbox, db.sales, db.held], async () => {
+  return db.transaction("rw", [db.counter, db.outbox, db.sales, db.held, db.carts], async () => {
     const existing = await db.sales.get(cart.clientUuid);
-    if (existing) return existing; // a double tap on "complete": the sale is already recorded
+    if (existing) return { ...existing, alreadySold: true }; // a double tap: the sale is already recorded
     const counter = await db.counter.get("seq");
     if (!counter) throw new Error("no_counter");
     const seq = counter.nextSeq;
     await db.counter.put({ key: "seq", nextSeq: seq + 1 });
 
-    const payload = {
-      ...salePayload(
-        cart,
-        {
-          storeId: config.store.id,
-          registerId: config.register.id,
-          shiftId: config.shift!.id,
-          deviceId: input.deviceId,
-          receiptSeq: seq,
-          offline: input.offline,
-        },
-        priced.total,
-        payments,
-      ),
-      ...signed,
-    };
+    const payload = { ...unsigned, receipt_seq: seq, ...signed };
     const stock = new Map<string, number>();
     for (const l of cart.lines) {
       if (l.variant.trackInventory) stock.set(l.variant.variantId, (stock.get(l.variant.variantId) ?? 0) + l.quantity);
@@ -138,6 +138,9 @@ export async function queueSale(
     // A cart that was held is sold now (complete_order marks the server row too).
     const held = await db.held.get(cart.clientUuid);
     if (held) await db.held.put({ ...held, status: "sold" });
+    // The sold cart leaves the till with the sale, whatever happens to the screen next.
+    const open = await db.carts.get(seller.memberId);
+    if (open?.cart.clientUuid === cart.clientUuid) await db.carts.delete(seller.memberId);
     return sale;
   });
 }

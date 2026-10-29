@@ -339,14 +339,14 @@ isOneToOne: false
                   ]
                 },"organizations": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"currency": string,"default_locale": string,"id": string,"max_cashier_discount_bp": number,"name": string,"prices_include_tax": boolean,"settings": NonNullable<Json>,"slug": string,"sync_alert_hours": number,"timezone": string,"updated_at": string
+                    "created_at": string,"created_by": string | null,"currency": string,"default_locale": string,"id": string,"max_cashier_discount_bp": number,"max_offline_approval_amount": number,"max_offline_approval_bp": number,"name": string,"prices_include_tax": boolean,"settings": NonNullable<Json>,"slug": string,"sync_alert_hours": number,"timezone": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_cashier_discount_bp"?: number,"name": string,"prices_include_tax"?: boolean,"settings"?: NonNullable<Json>,"slug": string,"sync_alert_hours"?: number,"timezone"?: string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_cashier_discount_bp"?: number,"max_offline_approval_amount"?: number,"max_offline_approval_bp"?: number,"name": string,"prices_include_tax"?: boolean,"settings"?: NonNullable<Json>,"slug": string,"sync_alert_hours"?: number,"timezone"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_cashier_discount_bp"?: number,"name"?: string,"prices_include_tax"?: boolean,"settings"?: NonNullable<Json>,"slug"?: string,"sync_alert_hours"?: number,"timezone"?: string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_cashier_discount_bp"?: number,"max_offline_approval_amount"?: number,"max_offline_approval_bp"?: number,"name"?: string,"prices_include_tax"?: boolean,"settings"?: NonNullable<Json>,"slug"?: string,"sync_alert_hours"?: number,"timezone"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -505,14 +505,14 @@ isOneToOne: false
                   ]
                 },"register_devices": {
                   Row: {
-                    "app_version": string | null,"claimed_at": string,"claimed_by": string,"device_id": string,"failed_count": number,"last_seen_at": string,"oldest_pending_at": string | null,"org_id": string,"pending_count": number,"register_id": string,"store_id": string
+                    "app_version": string | null,"claimed_at": string,"claimed_by": string,"device_id": string,"failed_count": number,"last_seen_at": string,"oldest_pending_at": string | null,"org_id": string,"pending_count": number,"register_id": string,"released_at": string | null,"store_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "app_version"?: string | null,"claimed_at"?: string,"claimed_by": string,"device_id": string,"failed_count"?: number,"last_seen_at"?: string,"oldest_pending_at"?: string | null,"org_id": string,"pending_count"?: number,"register_id": string,"store_id": string
+                    "app_version"?: string | null,"claimed_at"?: string,"claimed_by": string,"device_id": string,"failed_count"?: number,"last_seen_at"?: string,"oldest_pending_at"?: string | null,"org_id": string,"pending_count"?: number,"register_id": string,"released_at"?: string | null,"store_id": string
                   }
                   Update: {
-                    "app_version"?: string | null,"claimed_at"?: string,"claimed_by"?: string,"device_id"?: string,"failed_count"?: number,"last_seen_at"?: string,"oldest_pending_at"?: string | null,"org_id"?: string,"pending_count"?: number,"register_id"?: string,"store_id"?: string
+                    "app_version"?: string | null,"claimed_at"?: string,"claimed_by"?: string,"device_id"?: string,"failed_count"?: number,"last_seen_at"?: string,"oldest_pending_at"?: string | null,"org_id"?: string,"pending_count"?: number,"register_id"?: string,"released_at"?: string | null,"store_id"?: string
                   }
                   Relationships: [
                     {
@@ -808,6 +808,9 @@ isOneToOne: false
                            },
 "create_organization":
 { Args: { "p_locale"?: string,"p_org_name": string,"p_store_address"?: string,"p_store_name": string,"p_store_phone"?: string }; Returns: string
+                           },
+"enroll_till_key":
+{ Args: { "p_device_id": string,"p_member_id": string,"p_pin": string,"p_register_id": string,"p_secret": string,"p_wrapped": Json }; Returns: Json
                            },
 "import_products":
 { Args: { "p_rows": Json,"p_store_id": string }; Returns: Json

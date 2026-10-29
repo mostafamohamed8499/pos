@@ -15,6 +15,17 @@ Status: **Approved (2026-10-29) and implemented (2026-10-30).** Deviations from 
 - The managers' screen is `/sync` (sidebar "Sync", owners/managers); the stale-register banner is on the dashboard.
 - The sync engine also wakes when the head row's backoff ends (not only on the 30 s timer), and the product grid
   reloads after a pull that changed catalog or stock.
+- After the independent reviews (2026-10-30):
+  - **Owner/manager keys are never pulled** (any cashier could brute-force them): approvers enroll per till
+    (`enroll_till_key`, online, server PIN check); offline approvals are capped (org settings, default 20% / 500 EGP),
+    above that the server checks the PIN online. Decided with the owner.
+  - Every sale is signed (a member without a PIN sets one on the lock screen); the signature covers the lines,
+    discount, payments and device time.
+  - Retries run as the reporting cashier; device mode needs a registered device; prices within 48 h of the sale;
+    revoked keys for 7 days; storage caps on failures and held orders; device ids for owners/managers only.
+  - Drains: dismissed failures settle on the till, reported failures don't block sign-out, refused `open_shift`
+    clears the shift and its sales move to the real one, hint-less SQL errors don't stall the queue, a device that
+    lost its register still pushes, the sold cart is cleared in the sale's transaction.
 
 ## Context
 Phase 3 sells only while online: `/sell` is server-rendered, the catalog comes from RPCs, `complete_order` runs before the

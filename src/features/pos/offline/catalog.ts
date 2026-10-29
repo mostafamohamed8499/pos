@@ -1,5 +1,6 @@
 "use client";
 
+import { intlLocale } from "@/i18n/config";
 import { normalizeSearch } from "@/lib/search-normalize";
 import { parseScaleBarcode, type ScaleFormat } from "@/lib/scale-barcode";
 import type { PosCustomer, PosVariant } from "../types";
@@ -44,7 +45,10 @@ async function withStock(db: PosDb, rows: Array<{ v: VariantRow; p: ProductRow }
   return rows.map(({ v, p }, i) => toVariant(v, p, (levels[i]?.onHand ?? 0) - (sold.get(v.id) ?? 0)));
 }
 
-const collator = new Intl.Collator("ar", { sensitivity: "variant", numeric: false });
+/** Tiles per page of the sell screen's grid. */
+export const PAGE_SIZE = 48;
+
+const collator = new Intl.Collator(intlLocale("ar"), { sensitivity: "variant", numeric: false });
 
 export async function searchVariants(
   db: PosDb,

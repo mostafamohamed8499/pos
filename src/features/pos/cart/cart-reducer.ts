@@ -17,8 +17,13 @@ export type CartLine = {
 /** The member a cart belongs to (id = their user id). Only its owner sells it (others need a manager approval to take it over). */
 export type CartOwner = { id: string; memberId: string; name: string | null };
 
-/** An owner/manager approval of this cart's discounts, signed on the till with the approver's key. */
-export type CartApproval = { approverMemberId: string; keyId: string; amount: number; proof: string };
+/**
+ * An owner/manager approval of this cart's discounts: signed on the till with the approver's
+ * till key (works offline, capped by the org), or given by the server's PIN check online.
+ */
+export type CartApproval =
+  | { approverMemberId: string; amount: number; keyId: string; proof: string }
+  | { approverMemberId: string; amount: number; approvalId: string };
 
 export type Cart = {
   owner: CartOwner;

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { cartReducer, emptyCart, priceCart, type Cart } from "@/features/pos/cart/cart-reducer";
-import type { OrderForReceipt } from "@/features/pos/api";
+import type { SaleRow } from "@/features/pos/offline/db";
 import { errorKey } from "@/features/pos/format";
 import { addTender, changeDue, MAX_CASH_OVER, remainingDue } from "@/features/pos/payments";
-import { receiptFromOrder } from "@/features/pos/receipt/receipt-data";
+import { receiptFromSale } from "@/features/pos/receipt/receipt-data";
 import { createScanDetector } from "@/features/pos/scanner";
 import type { PosVariant } from "@/features/pos/types";
 
@@ -145,25 +145,34 @@ describe("review regressions", () => {
   });
 });
 
-describe("receiptFromOrder", () => {
-  const order = (over: Partial<OrderForReceipt>): OrderForReceipt =>
-    ({
-      id: "o", receipt_number: "MAIN-R1-000001", status: "completed", subtotal: 1140, discount_total: 0, tax_total: 140,
-      total: 1140, paid_total: 1140, change_due: 0, completed_at: null, created_by: "u", customer: null, register: null,
-      order_items: [{ name_ar: "بن", name_en: null, sell_by: "unit", quantity: 1, unit_price: 1140, discount_amount: 0, tax_amount: 140, line_total: 1140, sort_order: 0 }],
-      payments: [], sellerName: null, ...over,
-    }) as OrderForReceipt;
+describe("receiptFromSale", () => {
   const store = { name: "S", phone: null, address: null, receiptHeader: null, receiptFooter: null };
+  const sale = (pricesIncludeTax: boolean): SaleRow => {
+    const cart = emptyCart("c", "2026-10-30T10:00:00Z", { id: "u", memberId: "m", name: "Mona" });
+    cart.lines.push({ key: "k", variant: variant({ unitPrice: 1140, taxRateBp: 1400 }), quantity: 1, discount: null, scale: null });
+    const priced = priceCart(cart, pricesIncludeTax);
+    return {
+      clientUuid: "c", receiptNumber: "MAIN-R1-000001", receiptSeq: 1, createdAt: "2026-10-30T10:00:00Z", sellerMemberId: "m",
+      sellerName: "Mona", cart, payments: [], subtotal: priced.subtotal, discountTotal: priced.discountTotal, taxTotal: priced.taxTotal,
+      total: priced.total, changeDue: 0, pricesIncludeTax, stock: [], syncStatus: "pending",
+    };
+  };
 
   it("shows the line price as charged when VAT is included", () => {
-    expect(receiptFromOrder(order({}), store, "Org", "ar").lines[0].gross).toBe(1140);
+    const r = receiptFromSale(sale(true), store, "Org", "R1", "ar");
+    expect(r.lines[0]).toMatchObject({ gross: 1140, lineTotal: 1140 });
+    expect(r).toMatchObject({ total: 1140, taxTotal: 140, receiptNumber: "MAIN-R1-000001", sellerName: "Mona" });
   });
 
   it("shows the pre-tax price when VAT was added on top", () => {
-    const o = order({
-      total: 1300, paid_total: 1300, tax_total: 160,
-      order_items: [{ name_ar: "بن", name_en: null, sell_by: "unit", quantity: 1, unit_price: 1140, discount_amount: 0, tax_amount: 160, line_total: 1300, sort_order: 0 }],
-    });
-    expect(receiptFromOrder(o, store, "Org", "ar").lines[0].gross).toBe(1140);
+    const r = receiptFromSale(sale(false), store, "Org", "R1", "ar");
+    expect(r.lines[0]).toMatchObject({ gross: 1140, lineTotal: 1300 });
+    expect(r.total).toBe(1300);
+  });
+
+  it("prints the server's number when the sale was renumbered after a takeover", () => {
+    expect(receiptFromSale({ ...sale(true), serverReceiptNumber: "MAIN-R1-000001/2" }, store, "Org", "R1", "ar").receiptNumber).toBe(
+      "MAIN-R1-000001/2",
+    );
   });
 });

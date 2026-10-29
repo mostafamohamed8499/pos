@@ -24,7 +24,16 @@ export type MetaRow = { key: MetaKey; value: unknown };
 
 export type RegisterConfig = {
   key: "register";
-  org: { id: string; name: string; maxCashierDiscountBp: number; pricesIncludeTax: boolean; syncAlertHours: number };
+  org: {
+    id: string;
+    name: string;
+    maxCashierDiscountBp: number;
+    pricesIncludeTax: boolean;
+    syncAlertHours: number;
+    /** Approvals signed on the till (offline) stop here; above, the server checks the PIN online. */
+    maxOfflineApprovalBp: number;
+    maxOfflineApprovalAmount: number;
+  };
   store: {
     id: string;
     name: string;
@@ -91,11 +100,17 @@ export type MemberRow = {
 
 export type WrappedKey = { salt: string; iv: string; ct: string; iter: number };
 
+/**
+ * An owner's/manager's key enrolled on this till (enroll_till_key). Never pulled: it exists only
+ * here, wrapped by their PIN, and signs only for this register.
+ */
+export type TillKeyRow = { memberId: string; keyId: string; wrapped: WrappedKey };
+
 /** Local PIN throttle per member (mirrors the server's backoff). */
 export type PinThrottleRow = { memberId: string; failures: number; lockedUntil: number | null; blockedKeyId?: string | null };
 
-/** Who sells now. The key itself is only ever in memory (identity.ts). */
-export type SessionRow = { key: "acting"; memberId: string; since: string };
+/** Who sells now, within one sign-in (`sessionUserId`). The key itself is only ever in memory (identity.ts). */
+export type SessionRow = { key: "acting"; memberId: string; sessionUserId: string; since: string };
 
 export type HeldRow = {
   cartUuid: string;
@@ -125,6 +140,8 @@ export type OutboxRow = {
   lastError: { hint: string | null; detail: string | null; at: string } | null;
   createdAt: string;
   result?: Record<string, unknown> | null;
+  /** A refused sale the server has a copy of (sync_failures): it no longer holds sign-out. */
+  reported?: boolean;
 };
 
 /** A sale as rung up on this till: what the receipt shows and what was sent. */
@@ -147,6 +164,8 @@ export type SaleRow = {
   stock: Array<{ variantId: string; quantity: number }>;
   syncStatus: OutboxStatus;
   serverReceiptNumber?: string | null;
+  /** Not stored: queueSale found this cart already sold (a second tap, or a remount mid-sale). */
+  alreadySold?: boolean;
 };
 
 export class PosDb extends Dexie {
@@ -159,6 +178,7 @@ export class PosDb extends Dexie {
   stock!: Table<StockRow, string>;
   customers!: Table<CustomerRow, string>;
   members!: Table<MemberRow, string>;
+  tillKeys!: Table<TillKeyRow, string>;
   pinThrottle!: Table<PinThrottleRow, string>;
   session!: Table<SessionRow, "acting">;
   held!: Table<HeldRow, string>;
@@ -185,6 +205,7 @@ export class PosDb extends Dexie {
       outbox: "++seq, status, kind, ref",
       sales: "clientUuid, createdAt, syncStatus",
     });
+    this.version(2).stores({ tillKeys: "memberId" });
   }
 }
 
@@ -248,9 +269,26 @@ export async function unsyncedCounts(registerId?: string): Promise<{ pending: nu
   for (const name of names) {
     const db = open.get(name.slice(DB_PREFIX.length)) ?? new PosDb(name);
     pending += await db.outbox.where("status").anyOf("pending", "syncing").count();
-    failed += await db.outbox.where("status").equals("failed").count();
+    failed += await db.outbox.where("status").equals("failed").filter((r) => !r.reported).count();
   }
   return { pending, failed };
+}
+
+/**
+ * Signed out (the login page, where no till is running): drop what the next person on this browser
+ * shouldn't read, i.e. the cached till page and the members' wrapped keys. Sales are never touched;
+ * the next sign-in pulls members again.
+ */
+export async function forgetSignedInData() {
+  try {
+    await caches.delete("pos-shell-v1");
+  } catch {
+    // no Cache Storage: nothing cached
+  }
+  for (const name of await tillDatabases().catch(() => [] as string[])) {
+    const db = open.get(name.slice(DB_PREFIX.length)) ?? new PosDb(name);
+    await db.members.clear().catch(() => {});
+  }
 }
 
 /** Deletes every till database and the Phase 3 storage on this device (the device id stays). */

@@ -12,7 +12,11 @@
 -- Settings
 -- ===========================================================================
 alter table public.organizations
-  add column sync_alert_hours integer not null default 4 check (sync_alert_hours between 1 and 168);
+  add column sync_alert_hours integer not null default 4 check (sync_alert_hours between 1 and 168),
+  -- Discounts an owner/manager may approve on a till without the internet (signed there). Above
+  -- this, approval needs the server's PIN check (online).
+  add column max_offline_approval_bp integer not null default 2000 check (max_offline_approval_bp between 0 and 10000),
+  add column max_offline_approval_amount bigint not null default 50000 check (max_offline_approval_amount >= 0);
 
 -- Audit ignores derived columns (search_text, sync_xid).
 create or replace function private.audit_row_change()
@@ -160,8 +164,10 @@ insert into public.variant_price_history (org_id, variant_id, price, price_per_k
 select pv.org_id, pv.id, pv.price, pv.price_per_kg, p.tax_rate_bp
 from public.product_variants pv join public.products p on p.id = pv.product_id;
 
--- Is this (price, tax) one the variant had now or in the last 30 days?
-create function private.price_was_valid(p_variant_id uuid, p_sell_by public.sell_by, p_price bigint, p_tax_rate_bp integer)
+-- Did the variant have this (price, tax) at some point in the 48 hours up to the sale? A till's
+-- catalog is at most as old as its last pull, so a day offline fits; older prices don't.
+create function private.price_was_valid(p_variant_id uuid, p_sell_by public.sell_by, p_price bigint, p_tax_rate_bp integer,
+                                        p_at timestamptz)
 returns boolean
 language sql
 stable
@@ -173,16 +179,22 @@ as $$
     where h.variant_id = p_variant_id
       and (case p_sell_by when 'unit' then h.price else h.price_per_kg end) = p_price
       and h.tax_rate_bp = p_tax_rate_bp
-      and (h.valid_to is null or h.valid_to > now() - interval '30 days')
+      and h.valid_from <= coalesce(p_at, now()) + interval '5 minutes'
+      and (h.valid_to is null or h.valid_to > coalesce(p_at, now()) - interval '48 hours')
   );
 $$;
 
 -- ===========================================================================
 -- Member keys. A random 32-byte secret per member, made in the browser when the member sets
 -- a PIN, and stored twice: here in clear (private schema, never exposed), and wrapped by the
--- PIN (PBKDF2 + AES-GCM, done in the browser) for the branch's devices. Offline, the PIN
--- unwraps the secret on the device, which signs what that member does; the server checks
--- the HMAC at sync. Keys are never deleted, so sales signed before a removal still verify.
+-- PIN (PBKDF2 + AES-GCM, done in the browser). Offline, the PIN unwraps the secret on the till,
+-- which signs what that member does; the server checks the HMAC at sync. Keys are never deleted,
+-- so sales signed before a removal still verify.
+--
+-- A cashier's own key (set_my_pin) is pulled by every till of the branch. An owner's or manager's
+-- never leaves the server: anyone pulling it could brute-force a 4-6 digit PIN and forge
+-- approvals. Instead they enroll on a till (enroll_till_key, online, server PIN check): that key
+-- lives only on that till and signs only for that register.
 -- ===========================================================================
 create table private.member_keys (
   key_id uuid primary key default gen_random_uuid(),
@@ -191,14 +203,22 @@ create table private.member_keys (
   user_id uuid not null references auth.users (id),
   secret bytea not null check (length(secret) = 32),
   wrapped jsonb not null,
+  -- The member's role when the key was made: an approval signed before they left still counts
+  -- only if they could approve then.
+  role public.org_role not null,
+  -- Set for a key enrolled on one till: valid only for that register.
+  register_id uuid,
+  device_id uuid,
   created_at timestamptz not null default now(),
-  revoked_at timestamptz
+  revoked_at timestamptz,
+  check ((register_id is null) = (device_id is null))
 );
 create index member_keys_member_idx on private.member_keys (member_id) where revoked_at is null;
 revoke all on private.member_keys from public, anon, authenticated;
 
 -- Members of every role set their own PIN. p_secret / p_wrapped come from the browser
--- (the member's own key; a mismatched blob only locks themself out of offline use).
+-- (the member's own key; a mismatched blob only locks themself out of offline use). A new PIN
+-- revokes every key of the member, till enrollments included: they enroll again with the new one.
 drop function public.set_my_pin(uuid, text);
 create function public.set_my_pin(p_org_id uuid, p_pin text, p_secret text, p_wrapped jsonb)
 returns uuid
@@ -246,8 +266,8 @@ begin
     set pin_hash = excluded.pin_hash, failed_attempts = 0, locked_until = null;
 
   update private.member_keys set revoked_at = now() where member_id = v_member.id and revoked_at is null;
-  insert into private.member_keys (org_id, member_id, user_id, secret, wrapped)
-  values (p_org_id, v_member.id, v_member.user_id, v_secret,
+  insert into private.member_keys (org_id, member_id, user_id, role, secret, wrapped)
+  values (p_org_id, v_member.id, v_member.user_id, v_member.role, v_secret,
           jsonb_build_object('salt', p_wrapped ->> 'salt', 'iv', p_wrapped ->> 'iv', 'ct', p_wrapped ->> 'ct',
                              'iter', (p_wrapped ->> 'iter')::integer))
   returning key_id into v_key_id;
@@ -271,9 +291,9 @@ as $$
 $$;
 
 -- Checks a device signature: HMAC-SHA256(secret, message), hex. Returns the key row, or null.
--- A key revoked after p_at still verifies (the device signed before it knew).
+-- A key revoked after p_at still verifies (the device signed before it knew), for a week.
 create function private.verify_proof(p_org_id uuid, p_member_id uuid, p_key_id uuid, p_message text,
-                                     p_proof text, p_at timestamptz)
+                                     p_proof text, p_at timestamptz, p_register_id uuid)
 returns private.member_keys
 language plpgsql
 stable
@@ -288,7 +308,15 @@ begin
   end if;
   select * into v_key from private.member_keys k
   where k.key_id = p_key_id and k.org_id = p_org_id and k.member_id = p_member_id;
-  if not found or (v_key.revoked_at is not null and v_key.revoked_at <= p_at) then
+  -- A revoked key still covers what it signed before revocation, for a week (a till offline that
+  -- long syncs late); after that, an owner re-enters the sale by hand.
+  if not found or (v_key.revoked_at is not null
+                   and (v_key.revoked_at <= p_at or v_key.revoked_at < now() - interval '7 days')) then
+    return null;
+  end if;
+  -- A till-enrolled key signs only for its register; an owner's or manager's own key never signs.
+  if (v_key.register_id is not null and v_key.register_id is distinct from p_register_id)
+     or (v_key.register_id is null and v_key.role in ('owner', 'manager')) then
     return null;
   end if;
   if encode(extensions.hmac(convert_to(p_message, 'UTF8'), v_key.secret, 'sha256'), 'hex') <> lower(p_proof) then
@@ -296,6 +324,28 @@ begin
   end if;
   return v_key;
 end;
+$$;
+
+-- What a sale signature covers besides its key, register, member and total: the lines, the order
+-- discount, the payments and the device time, exactly as sent (src/features/pos/offline/keys.ts
+-- builds the same string). shift_id and customer_id are left out: the till re-points queued sales
+-- at the server's shift / customer before sending them.
+create function private.sale_digest(p_order jsonb)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select concat_ws('|',
+    coalesce((select string_agg(concat_ws(':', l ->> 'variant_id', l ->> 'quantity', l ->> 'unit_price',
+                                          coalesce(l ->> 'tax_rate_bp', ''), coalesce(l -> 'discount' ->> 'kind', ''),
+                                          coalesce(l -> 'discount' ->> 'value', ''), coalesce(l ->> 'scale_barcode', '')),
+                                ';' order by i)
+              from jsonb_array_elements(p_order -> 'lines') with ordinality as x(l, i)), ''),
+    coalesce(p_order -> 'order_discount' ->> 'kind', '') || ':' || coalesce(p_order -> 'order_discount' ->> 'value', ''),
+    coalesce((select string_agg(concat_ws(':', p ->> 'method', p ->> 'amount', coalesce(p ->> 'tendered', '')), ';' order by i)
+              from jsonb_array_elements(coalesce(p_order -> 'payments', '[]')) with ordinality as y(p, i)), ''),
+    coalesce(p_order ->> 'client_created_at', ''));
 $$;
 
 -- Device time, kept only when plausible.
@@ -322,7 +372,8 @@ $$;
 
 -- Who did it. Without acting_member_id it is the signed-in user. Another member needs a valid
 -- proof over p_message signed with that member's key. Returns {user_id, member_id, role, flags[]}.
-create function private.resolve_actor(p_org_id uuid, p_store_id uuid, p_req jsonb, p_message text, p_at timestamptz)
+create function private.resolve_actor(p_org_id uuid, p_store_id uuid, p_register_id uuid, p_req jsonb, p_message text,
+                                      p_at timestamptz)
 returns jsonb
 language plpgsql
 stable
@@ -332,13 +383,16 @@ as $$
 declare
   v_member public.org_members%rowtype;
   v_member_id uuid;
+  v_self uuid;
   v_key private.member_keys%rowtype;
   v_flags text[] := '{}';
 begin
+  -- retry_sync_failure re-runs a till's payload: unsigned parts belong to who reported it, not the manager.
+  v_self := coalesce(nullif(current_setting('pos.retry_reported_by', true), '')::uuid, auth.uid());
   v_member_id := nullif(p_req ->> 'acting_member_id', '')::uuid;
   if v_member_id is null then
     select * into v_member from public.org_members m
-    where m.org_id = p_org_id and m.user_id = auth.uid() and m.status = 'active';
+    where m.org_id = p_org_id and m.user_id = v_self and m.status = 'active';
     if not found then
       raise exception 'Not allowed' using errcode = '42501', hint = 'not_allowed';
     end if;
@@ -347,13 +401,13 @@ begin
   end if;
 
   select * into v_member from public.org_members m where m.id = v_member_id and m.org_id = p_org_id;
-  if found and v_member.user_id = auth.uid() and v_member.status = 'active' then
+  if found and v_member.user_id = v_self and v_member.status = 'active' then
     return jsonb_build_object('user_id', v_member.user_id, 'member_id', v_member.id, 'role', v_member.role,
                               'flags', to_jsonb(v_flags));
   end if;
 
   v_key := private.verify_proof(p_org_id, v_member_id, nullif(p_req ->> 'acting_key_id', '')::uuid, p_message,
-                                p_req ->> 'member_proof', coalesce(p_at, now()));
+                                p_req ->> 'member_proof', coalesce(p_at, now()), p_register_id);
   if v_key.key_id is null then
     raise exception 'Invalid signature' using errcode = '42501', hint = 'bad_proof';
   end if;
@@ -375,8 +429,8 @@ $$;
 -- An owner/manager approval signed on the device: {approver_member_id, key_id, amount, proof}
 -- over "<p_kind>|<p_subject>". Approver must be an active owner/manager with branch access.
 -- Returns the approver's user id, or null.
-create function private.verify_approval(p_org_id uuid, p_store_id uuid, p_approval jsonb, p_message text,
-                                        p_at timestamptz)
+create function private.verify_approval(p_org_id uuid, p_store_id uuid, p_register_id uuid, p_approval jsonb,
+                                        p_message text, p_at timestamptz)
 returns uuid
 language plpgsql
 stable
@@ -390,14 +444,20 @@ begin
   if jsonb_typeof(p_approval) is distinct from 'object' then
     return null;
   end if;
+  -- An active approver must be an owner/manager of this branch now. One who has left since still
+  -- counts for what they signed before (the till was offline), if their key was made as one.
   select * into v_member from public.org_members m
-  where m.id = nullif(p_approval ->> 'approver_member_id', '')::uuid and m.org_id = p_org_id
-    and m.status = 'active' and m.role in ('owner', 'manager');
-  if not found or not private.member_can_access_store(v_member.id, p_store_id) then
+  where m.id = nullif(p_approval ->> 'approver_member_id', '')::uuid and m.org_id = p_org_id;
+  if found and v_member.status = 'active'
+     and (v_member.role not in ('owner', 'manager') or not private.member_can_access_store(v_member.id, p_store_id)) then
     return null;
   end if;
-  v_key := private.verify_proof(p_org_id, v_member.id, nullif(p_approval ->> 'key_id', '')::uuid, p_message,
-                                p_approval ->> 'proof', coalesce(p_at, now()));
+  v_key := private.verify_proof(p_org_id, nullif(p_approval ->> 'approver_member_id', '')::uuid,
+                                nullif(p_approval ->> 'key_id', '')::uuid, p_message, p_approval ->> 'proof', coalesce(p_at, now()),
+                                p_register_id);
+  if v_key.key_id is null or v_key.role not in ('owner', 'manager') then
+    return null;
+  end if;
   return v_key.user_id;
 end;
 $$;
@@ -415,7 +475,7 @@ create table public.sync_flags (
   variant_id uuid,
   kind text not null check (kind in (
     'negative_stock', 'price_differs', 'inactive_item', 'inactive_customer', 'late_shift',
-    'receipt_number_conflict', 'offline_approval', 'member_inactive', 'revoked_key')),
+    'receipt_number_conflict', 'offline_approval', 'member_inactive', 'revoked_key', 'approver_inactive')),
   detail jsonb not null default '{}',
   created_at timestamptz not null default now(),
   resolved_at timestamptz,
@@ -486,7 +546,7 @@ create trigger set_updated_at before update on public.held_orders
 -- Devices. One device sells on a register at a time: it owns the receipt sequence.
 -- ===========================================================================
 create table public.register_devices (
-  register_id uuid primary key,
+  register_id uuid not null,
   org_id uuid not null,
   store_id uuid not null,
   device_id uuid not null,
@@ -497,9 +557,13 @@ create table public.register_devices (
   failed_count integer not null default 0 check (failed_count >= 0),
   oldest_pending_at timestamptz,
   app_version text check (char_length(app_version) <= 50),
+  -- Set when another device took the register. Its queued sales still sync; it gets no new claim.
+  released_at timestamptz,
+  primary key (register_id, device_id),
   foreign key (register_id, store_id) references public.registers (id, store_id),
   foreign key (store_id, org_id) references public.stores (id, org_id)
 );
+create unique index register_devices_current_key on public.register_devices (register_id) where released_at is null;
 create index register_devices_store_idx on public.register_devices (store_id);
 create index register_devices_org_id_idx on public.register_devices (org_id);
 
@@ -546,8 +610,9 @@ create policy sync_failures_select on public.sync_failures for select to authent
          or reported_by = (select auth.uid()) or (select private.is_super_admin()));
 create policy held_orders_select on public.held_orders for select to authenticated
   using (store_id in (select private.user_store_ids()) or (select private.is_super_admin()));
+-- Device ids are bearer-like (a till proves it holds the register with one): owners/managers only.
 create policy register_devices_select on public.register_devices for select to authenticated
-  using (store_id in (select private.user_store_ids()) or (select private.is_super_admin()));
+  using (store_id in (select private.user_store_ids('{owner,manager}')) or (select private.is_super_admin()));
 
 -- ===========================================================================
 -- Shifts can be opened offline: the device picks the id. If another shift is already open
@@ -717,6 +782,11 @@ begin
     raise exception 'Register not available' using errcode = '42501', hint = 'register_unavailable';
   end if;
   select * into v_org from public.organizations o where o.id = v_store.org_id;
+  -- Device mode (record as it happened) is for a till that holds, or held, this register.
+  if v_device and not exists (select 1 from public.register_devices d
+                              where d.register_id = v_register.id and d.device_id::text = p_order ->> 'device_id') then
+    raise exception 'Unknown device' using errcode = '42501', hint = 'unknown_device';
+  end if;
 
   -- Idempotency. The lock serializes concurrent retries of the same key.
   perform pg_advisory_xact_lock(hashtextextended('complete_order:' || v_client_uuid::text, 0));
@@ -734,13 +804,18 @@ begin
   if exists (select 1 from public.orders o where o.client_uuid = v_client_uuid) then
     raise exception 'Duplicate request' using errcode = '23505', hint = 'duplicate_request';
   end if;
+  -- A manager closed this refused sale by hand: the till can stop sending it.
+  if exists (select 1 from public.sync_failures f where f.client_uuid = v_client_uuid and f.store_id = v_store.id
+             and f.resolution = 'dismissed') then
+    return jsonb_build_object('order_id', null, 'receipt_number', null, 'replayed', false, 'dismissed', true);
+  end if;
 
   v_client_created_at := private.clamp_device_time(p_order ->> 'client_created_at');
 
   -- Who sold it: the signed-in user, or a member who unlocked the till with their PIN (signed).
-  v_actor := private.resolve_actor(v_store.org_id, v_store.id, p_order,
-    format('sale|%s|%s|%s|%s', v_client_uuid, v_register.id, p_order ->> 'acting_member_id',
-           p_order ->> 'expected_total'),
+  v_actor := private.resolve_actor(v_store.org_id, v_store.id, v_register.id, p_order,
+    format('sale|%s|%s|%s|%s|%s', v_client_uuid, v_register.id, p_order ->> 'acting_member_id',
+           p_order ->> 'expected_total', private.sale_digest(p_order)),
     v_client_created_at);
   v_actor_id := (v_actor ->> 'user_id')::uuid;
   select coalesce(jsonb_agg(jsonb_build_object('kind', f, 'detail', jsonb_build_object('member_id', v_actor ->> 'member_id'))), '[]')
@@ -811,7 +886,7 @@ begin
          or (v_line ->> 'tax_rate_bp') is null
          or (v_line ->> 'tax_rate_bp')::numeric <> trunc((v_line ->> 'tax_rate_bp')::numeric)
          or not private.price_was_valid(v_variant.id, v_variant.sell_by, (v_line ->> 'unit_price')::bigint,
-                                        (v_line ->> 'tax_rate_bp')::integer) then
+                                        (v_line ->> 'tax_rate_bp')::integer, v_client_created_at) then
         raise exception 'Unknown price' using errcode = 'P0001', hint = 'price_unknown',
           detail = jsonb_build_object('variant_id', v_variant.id, 'unit_price', v_unit_price)::text;
       end if;
@@ -898,11 +973,14 @@ begin
       update public.discount_approvals set used_at = now() where id = v_approval.id;
       v_approved_by := v_approval.approved_by;
     else
+      -- Signed on the till (no server PIN check): capped. Above the cap the till asks online.
       if jsonb_typeof(p_order -> 'approval' -> 'amount') is distinct from 'number'
-         or (p_order -> 'approval' ->> 'amount')::numeric < v_discount_total then
+         or (p_order -> 'approval' ->> 'amount')::numeric < v_discount_total
+         or v_discount_total > v_org.max_offline_approval_amount
+         or v_discount_total::numeric * 10000 > v_subtotal::numeric * v_org.max_offline_approval_bp then
         raise exception 'Discount needs manager approval' using errcode = 'P0001', hint = 'approval_required';
       end if;
-      v_approved_by := private.verify_approval(v_store.org_id, v_store.id, p_order -> 'approval',
+      v_approved_by := private.verify_approval(v_store.org_id, v_store.id, v_register.id, p_order -> 'approval',
         format('approve|%s|%s', v_client_uuid, p_order -> 'approval' ->> 'amount'), v_client_created_at);
       if v_approved_by is null then
         raise exception 'Discount needs manager approval' using errcode = 'P0001', hint = 'approval_required';
@@ -913,6 +991,10 @@ begin
               (p_order -> 'approval' ->> 'amount')::bigint, now(), now());
       v_flags := v_flags || jsonb_build_object('kind', 'offline_approval', 'detail',
         jsonb_build_object('approved_by', v_approved_by, 'amount', v_discount_total));
+      if not exists (select 1 from public.org_members m where m.org_id = v_store.org_id and m.user_id = v_approved_by
+                     and m.status = 'active' and m.role in ('owner', 'manager')) then
+        v_flags := v_flags || jsonb_build_object('kind', 'approver_inactive', 'detail', jsonb_build_object('approved_by', v_approved_by));
+      end if;
     end if;
   end if;
 
@@ -1078,7 +1160,7 @@ $$;
 
 -- ===========================================================================
 -- Held orders. Proof messages: "hold|cart|member|base_version", "resume|cart|member",
--- "discard|cart|member"; a takeover approval "takeover|cart|new_member".
+-- "discard|cart|member"; an approval for someone else "takeover|resume or discard|cart|member".
 -- p_req: {cart_uuid, store_id, register_id, acting_member_id?, acting_key_id?, member_proof?, at?, ...}
 -- Returns {ok: true, version} or {ok: false, reason: conflict | not_owner | approval_required | gone}.
 -- ===========================================================================
@@ -1127,7 +1209,8 @@ begin
   if jsonb_typeof(p_req -> 'cart') is distinct from 'object' or length((p_req -> 'cart')::text) > 200000 then
     raise exception 'Invalid request' using errcode = '22023', hint = 'invalid_payload';
   end if;
-  v_actor := private.resolve_actor((v_ctx ->> 'org_id')::uuid, (v_ctx ->> 'store_id')::uuid, p_req,
+  v_actor := private.resolve_actor((v_ctx ->> 'org_id')::uuid, (v_ctx ->> 'store_id')::uuid,
+    (v_ctx ->> 'register_id')::uuid, p_req,
     format('hold|%s|%s|%s', v_cart_uuid, p_req ->> 'acting_member_id', v_base), v_at);
 
   perform pg_advisory_xact_lock(hashtextextended('held_order:' || v_cart_uuid::text, 0));
@@ -1135,6 +1218,10 @@ begin
   if not found then
     if exists (select 1 from public.orders o where o.client_uuid = v_cart_uuid) then
       return jsonb_build_object('ok', false, 'reason', 'gone');
+    end if;
+    if (select count(*) from public.held_orders h
+        where h.register_id = (v_ctx ->> 'register_id')::uuid and h.status = 'held') >= 200 then
+      return jsonb_build_object('ok', false, 'reason', 'too_many');
     end if;
     insert into public.held_orders (cart_uuid, org_id, store_id, register_id, owner_member_id, owner_user_id, cart, parked_at)
     values (v_cart_uuid, (v_ctx ->> 'org_id')::uuid, (v_ctx ->> 'store_id')::uuid, (v_ctx ->> 'register_id')::uuid,
@@ -1188,13 +1275,17 @@ begin
   if p_action is null or p_action not in ('resume', 'discard') then
     raise exception 'Invalid request' using errcode = '22023', hint = 'invalid_payload';
   end if;
-  v_actor := private.resolve_actor((v_ctx ->> 'org_id')::uuid, (v_ctx ->> 'store_id')::uuid, p_req,
+  v_actor := private.resolve_actor((v_ctx ->> 'org_id')::uuid, (v_ctx ->> 'store_id')::uuid,
+    (v_ctx ->> 'register_id')::uuid, p_req,
     format('%s|%s|%s', p_action, v_cart_uuid, p_req ->> 'acting_member_id'), v_at);
 
   perform pg_advisory_xact_lock(hashtextextended('held_order:' || v_cart_uuid::text, 0));
   select * into v_row from public.held_orders
   where cart_uuid = v_cart_uuid and org_id = (v_ctx ->> 'org_id')::uuid and store_id = (v_ctx ->> 'store_id')::uuid
   for update;
+  if found and v_row.status = 'discarded' and p_action = 'discard' and v_row.owner_member_id = (v_actor ->> 'member_id')::uuid then
+    return jsonb_build_object('ok', true, 'version', v_row.version); -- sent again
+  end if;
   if not found or v_row.status in ('sold', 'discarded') then
     return jsonb_build_object('ok', false, 'reason', 'gone');
   end if;
@@ -1207,7 +1298,7 @@ begin
 
   if v_row.owner_member_id <> (v_actor ->> 'member_id')::uuid then
     v_approver := private.verify_approval((v_ctx ->> 'org_id')::uuid, (v_ctx ->> 'store_id')::uuid,
-      p_req -> 'approval', format('takeover|%s|%s', v_cart_uuid, v_actor ->> 'member_id'), v_at);
+      (v_ctx ->> 'register_id')::uuid, p_req -> 'approval', format('takeover|%s|%s|%s', p_action, v_cart_uuid, v_actor ->> 'member_id'), v_at);
     if v_approver is null then
       return jsonb_build_object('ok', false, 'reason', 'approval_required');
     end if;
@@ -1265,7 +1356,7 @@ begin
     raise exception 'Register not available' using errcode = '42501', hint = 'register_unavailable';
   end if;
 
-  select * into v_row from public.register_devices where register_id = p_register_id;
+  select * into v_row from public.register_devices where register_id = p_register_id and released_at is null;
   if found and v_row.device_id <> p_device_id and v_row.last_seen_at > now() - interval '7 days' then
     if not coalesce(p_force, false) then
       return jsonb_build_object('ok', false, 'reason', 'in_use', 'last_seen_at', v_row.last_seen_at,
@@ -1280,12 +1371,25 @@ begin
             jsonb_build_object('device_id', p_device_id));
   end if;
 
+  -- A device released earlier (taken over) can't come back on its own: that needs the same force.
+  if not coalesce(p_force, false) and exists (
+    select 1 from public.register_devices d
+    where d.register_id = p_register_id and d.device_id = p_device_id and d.released_at is not null
+  ) and (v_row.device_id is null or v_row.device_id <> p_device_id) then
+    return jsonb_build_object('ok', false, 'reason', 'in_use', 'last_seen_at', v_row.last_seen_at,
+                              'pending_count', coalesce(v_row.pending_count, 0));
+  end if;
+  if coalesce(p_force, false) and v_register.store_id not in (select private.user_store_ids('{owner,manager}')) then
+    raise exception 'Not allowed' using errcode = '42501', hint = 'not_allowed';
+  end if;
+  update public.register_devices set released_at = now()
+  where register_id = p_register_id and released_at is null and device_id <> p_device_id;
   insert into public.register_devices (register_id, org_id, store_id, device_id, claimed_by)
   values (p_register_id, v_register.org_id, v_register.store_id, p_device_id, auth.uid())
-  on conflict (register_id) do update
-    set device_id = excluded.device_id, claimed_by = excluded.claimed_by,
-        claimed_at = case when register_devices.device_id = excluded.device_id then register_devices.claimed_at else now() end,
-        last_seen_at = now();
+  on conflict (register_id, device_id) do update
+    set claimed_by = excluded.claimed_by,
+        claimed_at = case when register_devices.released_at is null then register_devices.claimed_at else now() end,
+        released_at = null, last_seen_at = now();
   return jsonb_build_object('ok', true, 'last_seq', private.register_last_seq(p_register_id));
 end;
 $$;
@@ -1306,8 +1410,9 @@ begin
   ) then
     raise exception 'Not allowed' using errcode = '42501', hint = 'not_allowed';
   end if;
-  select * into v_row from public.register_devices where register_id = p_register_id for update;
-  if not found or v_row.device_id <> p_device_id then
+  select * into v_row from public.register_devices
+  where register_id = p_register_id and device_id = p_device_id for update;
+  if not found or v_row.released_at is not null then
     return jsonb_build_object('ok', false, 'reason', 'evicted');
   end if;
   update public.register_devices
@@ -1315,7 +1420,7 @@ begin
       failed_count = greatest(coalesce(p_failed, 0), 0),
       oldest_pending_at = private.clamp_device_time(p_oldest_pending::text),
       app_version = left(p_app_version, 50)
-  where register_id = p_register_id;
+  where register_id = p_register_id and device_id = p_device_id;
   return jsonb_build_object('ok', true);
 end;
 $$;
@@ -1350,7 +1455,7 @@ begin
            or (d.last_seen_at < now() - make_interval(hours => v_hours) and d.pending_count > 0))
   from public.registers r
   join public.stores s on s.id = r.store_id
-  left join public.register_devices d on d.register_id = r.id
+  left join public.register_devices d on d.register_id = r.id and d.released_at is null
   where r.org_id = p_org_id and r.is_active and s.is_active
     and s.id in (select private.user_store_ids('{owner,manager}'))
   order by s.name, r.code;
@@ -1371,7 +1476,7 @@ declare
   v_client_uuid uuid;
   v_register public.registers%rowtype;
 begin
-  if jsonb_typeof(p_payload) is distinct from 'object' or length(p_payload::text) > 500000 then
+  if jsonb_typeof(p_payload) is distinct from 'object' or length(p_payload::text) > 200000 then
     raise exception 'Invalid request' using errcode = '22023', hint = 'invalid_payload';
   end if;
   v_client_uuid := (p_payload ->> 'client_uuid')::uuid;
@@ -1384,6 +1489,9 @@ begin
   if exists (select 1 from public.orders o where o.client_uuid = v_client_uuid) then
     return; -- it landed after all
   end if;
+  if (select count(*) from public.sync_failures f where f.register_id = v_register.id and f.resolved_at is null) >= 1000 then
+    raise exception 'Too many open failures' using errcode = '54000', hint = 'too_many';
+  end if;
   insert into public.sync_failures (client_uuid, org_id, store_id, register_id, payload, hint, detail, reported_by)
   values (v_client_uuid, v_register.org_id, v_register.store_id, v_register.id, p_payload, left(p_hint, 100),
           left(p_detail, 2000), auth.uid())
@@ -1391,7 +1499,8 @@ begin
     set payload = excluded.payload, hint = excluded.hint, detail = excluded.detail,
         attempts = sync_failures.attempts + 1, last_at = now(), resolved_at = null, resolved_by = null,
         resolution = null
-    where sync_failures.store_id = excluded.store_id and sync_failures.resolution is distinct from 'dismissed';
+    where sync_failures.store_id = excluded.store_id and sync_failures.reported_by = excluded.reported_by
+      and sync_failures.resolution is distinct from 'dismissed';
 end;
 $$;
 
@@ -1416,8 +1525,11 @@ begin
     raise exception 'Not allowed' using errcode = '42501', hint = 'not_allowed';
   end if;
   begin
+    perform set_config('pos.retry_reported_by', v_row.reported_by::text, true);
     v_result := public.complete_order(v_row.payload);
+    perform set_config('pos.retry_reported_by', '', true);
   exception when others then
+    perform set_config('pos.retry_reported_by', '', true);
     get stacked diagnostics v_hint = pg_exception_hint, v_detail = pg_exception_detail;
     update public.sync_failures
     set attempts = attempts + 1, last_at = now(), hint = coalesce(nullif(v_hint, ''), 'unknown'), detail = v_detail
@@ -1459,6 +1571,66 @@ begin
   end if;
 end;
 $$;
+
+-- ===========================================================================
+-- Till enrollment of an owner/manager: their PIN is checked here (same throttle and audit as every
+-- approval), on the register's current device. The browser made the key and keeps it on that till,
+-- wrapped by the PIN; it signs only for this register. A new enrollment replaces their previous
+-- key on this till. Returns {ok, key_id} or {ok: false, reason} like the approval checks.
+-- ===========================================================================
+create function public.enroll_till_key(p_register_id uuid, p_device_id uuid, p_member_id uuid, p_pin text,
+                                       p_secret text, p_wrapped jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_register public.registers%rowtype;
+  v_member public.org_members%rowtype;
+  v_check jsonb;
+  v_secret bytea;
+  v_key_id uuid;
+begin
+  select r.* into v_register from public.registers r
+  where r.id = p_register_id and r.is_active and r.store_id in (select private.user_store_ids());
+  if not found then
+    raise exception 'Register not available' using errcode = '42501', hint = 'register_unavailable';
+  end if;
+  if not exists (select 1 from public.register_devices d where d.register_id = p_register_id
+                 and d.device_id = p_device_id and d.released_at is null) then
+    raise exception 'Unknown device' using errcode = '42501', hint = 'unknown_device';
+  end if;
+  begin
+    v_secret := decode(p_secret, 'base64');
+  exception when others then
+    v_secret := null;
+  end;
+  if v_secret is null or length(v_secret) <> 32 or jsonb_typeof(p_wrapped) is distinct from 'object'
+     or length(p_wrapped::text) > 1000 then
+    raise exception 'Invalid request' using errcode = '22023', hint = 'invalid_payload';
+  end if;
+
+  v_check := private.check_approver_pin(v_register.store_id, p_member_id, p_pin);
+  if not (v_check ->> 'ok')::boolean then
+    return v_check;
+  end if;
+  select * into v_member from public.org_members where id = p_member_id;
+
+  update private.member_keys set revoked_at = now()
+  where member_id = p_member_id and register_id = p_register_id and revoked_at is null;
+  insert into private.member_keys (org_id, member_id, user_id, role, secret, wrapped, register_id, device_id)
+  values (v_register.org_id, p_member_id, v_member.user_id, v_member.role, v_secret, p_wrapped, p_register_id, p_device_id)
+  returning key_id into v_key_id;
+  insert into public.audit_log (org_id, actor_id, action, entity, entity_id, new_data)
+  values (v_register.org_id, auth.uid(), 'till_key.enroll', 'registers', p_register_id,
+          jsonb_build_object('member_id', p_member_id, 'device_id', p_device_id, 'key_id', v_key_id));
+  return jsonb_build_object('ok', true, 'key_id', v_key_id);
+end;
+$$;
+
+revoke all on function public.enroll_till_key(uuid, uuid, uuid, text, text, jsonb) from public, anon;
+grant execute on function public.enroll_till_key(uuid, uuid, uuid, text, text, jsonb) to authenticated;
 
 -- ===========================================================================
 -- Pull: everything a register needs to sell offline.
@@ -1570,7 +1742,9 @@ begin
     'after', v_after,
     'has_more', v_more,
     'org', jsonb_build_object('id', v_org.id, 'name', v_org.name, 'max_cashier_discount_bp', v_org.max_cashier_discount_bp,
-                              'prices_include_tax', v_org.prices_include_tax, 'sync_alert_hours', v_org.sync_alert_hours),
+                              'prices_include_tax', v_org.prices_include_tax, 'sync_alert_hours', v_org.sync_alert_hours,
+                              'max_offline_approval_bp', v_org.max_offline_approval_bp,
+                              'max_offline_approval_amount', v_org.max_offline_approval_amount),
     'store', jsonb_build_object('id', v_store.id, 'name', v_store.name, 'code', v_store.code, 'phone', v_store.phone,
                                 'address', v_store.address, 'receipt_header', v_store.receipt_header,
                                 'receipt_footer', v_store.receipt_footer, 'scale_barcode', v_store.scale_barcode,
@@ -1582,16 +1756,21 @@ begin
                                         'opened_by_name', nullif(btrim(pr.full_name), ''))
               from public.shifts sh left join public.profiles pr on pr.id = sh.opened_by
               where sh.register_id = v_register.id and sh.status = 'open'),
-    'device', (select jsonb_build_object('device_id', d.device_id, 'last_seen_at', d.last_seen_at)
-               from public.register_devices d where d.register_id = v_register.id),
     'members', (select coalesce(jsonb_agg(jsonb_build_object(
                   'member_id', m.id, 'user_id', m.user_id, 'name', nullif(btrim(pr.full_name), ''), 'role', m.role,
                   'key_id', k.key_id, 'wrapped', k.wrapped) order by m.role, pr.full_name), '[]')
                 from public.org_members m
                 left join public.profiles pr on pr.id = m.user_id
+                -- Only cashiers' own keys travel: never an owner's or manager's (see member_keys).
                 left join private.member_keys k on k.member_id = m.id and k.revoked_at is null
+                  and k.register_id is null and m.role = 'cashier'
                 where m.org_id = v_org.id and m.status = 'active'
-                  and private.member_can_access_store(m.id, v_store.id)));
+                  and private.member_can_access_store(m.id, v_store.id)),
+    -- Keys enrolled on this register that still work; the till drops any other it holds.
+    'till_keys', (select coalesce(jsonb_agg(jsonb_build_object('key_id', k.key_id, 'member_id', k.member_id)), '[]')
+                  from private.member_keys k join public.org_members m on m.id = k.member_id
+                  where k.register_id = v_register.id and k.revoked_at is null and m.status = 'active'
+                    and m.role in ('owner', 'manager') and private.member_can_access_store(m.id, v_store.id)));
 end;
 $$;
 

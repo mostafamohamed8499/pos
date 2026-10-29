@@ -9,7 +9,7 @@ const SHELL = "pos-shell-v1";
 const STATIC = "pos-static";
 const IMAGES = "pos-images";
 const TILL_PAGES = ["/sell", "/sell/setup"];
-const MAX_STATIC = 600;
+const MAX_STATIC = 1500;
 const MAX_IMAGES = 500;
 
 self.addEventListener("install", () => {
@@ -36,7 +36,13 @@ self.addEventListener("message", (event) => {
         for (const url of data.urls) {
           const u = new URL(url, self.location.origin);
           if (u.origin !== self.location.origin || !u.pathname.startsWith("/_next/static/")) continue;
-          if (await cache.match(u.href)) continue;
+          // Already cached: put it back at the end, so trimming never drops what the till page loads.
+          const hit = await cache.match(u.href);
+          if (hit) {
+            await cache.delete(u.href);
+            await cache.put(u.href, hit);
+            continue;
+          }
           try {
             const res = await fetch(u.href, { credentials: "same-origin" });
             if (res.ok) await cache.put(u.href, res);

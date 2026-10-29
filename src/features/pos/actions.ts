@@ -112,12 +112,12 @@ const pinSchema = z.object({
  * Any member sets their own PIN. The browser sends a new member key with it (offline/keys.ts):
  * the secret the server keeps, and its PIN-wrapped copy for the branch's tills.
  */
-export async function setMyPin(input: z.input<typeof pinSchema>): Promise<ActionResult> {
+export async function setMyPin(input: z.input<typeof pinSchema>): Promise<ActionResult<{ keyId: string }>> {
   const ctx = await requireAppContext();
   const parsed = pinSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "validation", fieldErrors: { pin: "weakPin" } };
   const supabase = await createClient();
-  const { error } = await supabase.rpc("set_my_pin", {
+  const { data, error } = await supabase.rpc("set_my_pin", {
     p_org_id: ctx.org.id,
     p_pin: parsed.data.pin,
     p_secret: parsed.data.secret,
@@ -126,5 +126,5 @@ export async function setMyPin(input: z.input<typeof pinSchema>): Promise<Action
   if (error?.hint === "weak_pin") return { ok: false, error: "validation", fieldErrors: { pin: "weakPin" } };
   if (error) return fail(error);
   revalidatePath("/settings/pos");
-  return ok();
+  return ok({ keyId: data });
 }

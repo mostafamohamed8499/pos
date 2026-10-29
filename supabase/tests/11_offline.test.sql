@@ -18,6 +18,9 @@ insert into public.customers (id, org_id, name, is_active) values
 -- A second register in A1 (its own shift) for the two-registers case.
 insert into public.registers (id, org_id, store_id, name, code) values
   ('a1e00000-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'A1 R2', 'R2');
+insert into public.register_devices (register_id, org_id, store_id, device_id, claimed_by) values
+  ('a1e00000-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
+   'd0000000-0000-4000-8000-0000000000a2', '33333333-3333-3333-3333-333333333333');
 insert into public.shifts (id, org_id, store_id, register_id, opened_by) values
   ('a5f00000-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
    'a1e00000-0000-0000-0000-000000000002', '33333333-3333-3333-3333-333333333333');
@@ -43,29 +46,73 @@ create function tests.sign(p_message text, p_secret text default null) returns t
                                 'sha256'), 'hex');
 $$;
 
+-- The key a member signs with on A1/R1 (as postgres: the table is private). A cashier's own key;
+-- an owner/manager's key enrolled on R1 (made here with the test secret when missing).
+create function tests.key_of(p_member uuid) returns uuid language plpgsql security definer as $$
+declare
+  v_member public.org_members%rowtype;
+  v_key uuid;
+begin
+  select * into v_member from public.org_members where id = p_member;
+  if v_member.role = 'cashier' then
+    return (select key_id from private.member_keys where member_id = p_member and revoked_at is null and register_id is null);
+  end if;
+  select key_id into v_key from private.member_keys
+  where member_id = p_member and revoked_at is null and register_id = 'a1e00000-0000-0000-0000-000000000001';
+  if v_key is null then
+    insert into private.member_keys (org_id, member_id, user_id, role, secret, wrapped, register_id, device_id)
+    values (v_member.org_id, p_member, v_member.user_id, v_member.role, decode(tests.test_secret(), 'base64'), '{}',
+            'a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000a1')
+    returning key_id into v_key;
+  end if;
+  return v_key;
+end;
+$$;
+
+-- A member's own key (set_my_pin), whatever their role.
+create function tests.own_key_of(p_member uuid) returns uuid language sql security definer as $$
+  select key_id from private.member_keys where member_id = p_member and revoked_at is null and register_id is null;
+$$;
+
+-- Offline approvals are capped (20% / 500 EGP by default): lifted here, tested on their own below.
+update public.organizations set max_offline_approval_bp = 10000, max_offline_approval_amount = 100000000
+where id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+
+-- "Sign this sale as p_member" (key taken now; p_total = the total the signature claims).
+-- tests.apply_sign turns it into acting fields over the whole payload, as the till does.
+create function tests.acting(p_client uuid, p_member uuid, p_total bigint, p_register uuid default 'a1e00000-0000-0000-0000-000000000001')
+returns jsonb language sql as $$
+  select jsonb_build_object('sign_as', p_member, 'sign_total', p_total, 'sign_register', p_register,
+                            'sign_key_id', tests.key_of(p_member));
+$$;
+
+create function tests.apply_sign(p jsonb) returns jsonb language plpgsql as $f$
+declare
+  v jsonb := p - 'sign_as' - 'sign_total' - 'sign_register' - 'sign_key_id';
+begin
+  if not p ? 'sign_as' then
+    return p;
+  end if;
+  v := v || jsonb_build_object('acting_member_id', p ->> 'sign_as', 'acting_key_id', p ->> 'sign_key_id');
+  if not p ? 'member_proof' then
+    v := v || jsonb_build_object('member_proof', tests.sign(format('sale|%s|%s|%s|%s|%s', p ->> 'client_uuid',
+      p ->> 'sign_register', p ->> 'sign_as', p ->> 'sign_total', private.sale_digest(v))));
+  end if;
+  return v;
+end;
+$f$;
+
 -- A device sale on A1/R1: device_id, receipt_seq, lines carry the tax rate.
 create function tests.dsale(p_client uuid, p_seq bigint, p_lines jsonb, p_total bigint, p_extra jsonb default '{}')
 returns jsonb language sql as $$
-  select jsonb_build_object(
+  select tests.apply_sign(jsonb_build_object(
     'client_uuid', p_client, 'device_id', 'd0000000-0000-4000-8000-0000000000a1',
     'store_id', 'a1000000-0000-0000-0000-000000000001', 'register_id', 'a1e00000-0000-0000-0000-000000000001',
     'shift_id', 'a5f00000-0000-0000-0000-000000000001', 'receipt_seq', p_seq,
     'client_created_at', now(), 'lines', p_lines,
     'payments', case when p_total > 0 then jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', p_total))
                      else '[]'::jsonb end,
-    'expected_total', p_total) || p_extra;
-$$;
-
--- The key id of a member's current key (as postgres: the table is private).
-create function tests.key_of(p_member uuid) returns uuid language sql security definer as $$
-  select key_id from private.member_keys where member_id = p_member and revoked_at is null;
-$$;
-
--- Signed acting-member fields for a sale payload.
-create function tests.acting(p_client uuid, p_member uuid, p_total bigint, p_register uuid default 'a1e00000-0000-0000-0000-000000000001')
-returns jsonb language sql as $$
-  select jsonb_build_object('acting_member_id', p_member, 'acting_key_id', tests.key_of(p_member),
-    'member_proof', tests.sign(format('sale|%s|%s|%s|%s', p_client, p_register, p_member, p_total)));
+    'expected_total', p_total) || p_extra);
 $$;
 
 create function tests.flags_of(p_client uuid) returns text[] language sql security definer as $$
@@ -109,7 +156,7 @@ create temp table old_mgr_key as select tests.key_of('a0000000-0000-0000-0000-00
 select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '1357', tests.test_secret(), tests.test_wrapped());
 select tests.logout();
 select is((select count(*) from private.member_keys where member_id = 'a0000000-0000-0000-0000-0000000000a4' and revoked_at is null),
-  1::bigint, 'setting a PIN again revokes the previous key');
+  1::bigint, 'setting a PIN again revokes the previous keys (till enrollments too)');
 
 -- ===========================================================================
 -- Device sales: idempotent, receipt numbers from the device
@@ -204,7 +251,7 @@ select is((select sold_offline from public.orders where client_uuid = 'c1000000-
   'the order is marked sold offline');
 select is(tests.hint_of($$ select public.complete_order(tests.dsale('c1000000-0000-4000-8000-000000000021', 8,
     '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":1200,"tax_rate_bp":0}]', 1200,
-    '{"register_id":"a1e00000-0000-0000-0000-000000000002","shift_id":"a5f00000-0000-0000-0000-000000000002"}')) $$),
+    '{"register_id":"a1e00000-0000-0000-0000-000000000002","shift_id":"a5f00000-0000-0000-0000-000000000002","device_id":"d0000000-0000-4000-8000-0000000000a2"}')) $$),
   'ok', 'a sale on a shift closed meanwhile is recorded');
 select is(tests.flags_of('c1000000-0000-4000-8000-000000000021'), '{late_shift}', 'flagged late_shift');
 select is(tests.hint_of($$ select public.complete_order(tests.dsale('c1000000-0000-4000-8000-000000000022', 9,
@@ -318,12 +365,12 @@ update private.member_keys set revoked_at = null where member_id = 'a0000000-000
 
 -- Org B can't use org A's member, even with a valid signature.
 select tests.login_as('22222222-2222-2222-2222-222222222222');
-select is(tests.hint_of(format($$ select public.complete_order(jsonb_build_object(
+select is(tests.hint_of(format($$ select public.complete_order(tests.apply_sign(jsonb_build_object(
     'client_uuid', 'c1000000-0000-4000-8000-000000000035', 'device_id', 'd0000000-0000-4000-8000-0000000000b1',
     'store_id', 'b1000000-0000-0000-0000-000000000001', 'register_id', 'b1e00000-0000-0000-0000-000000000001',
     'shift_id', (select id from public.shifts where register_id = 'b1e00000-0000-0000-0000-000000000001' limit 1),
     'receipt_seq', 1, 'lines', '[{"variant_id":"b5000000-0000-0000-0000-000000000001","quantity":1,"unit_price":1500,"tax_rate_bp":0}]'::jsonb,
-    'payments', '[{"method":"cash","amount":1500}]'::jsonb, 'expected_total', 1500) || %L) $$,
+    'payments', '[{"method":"cash","amount":1500}]'::jsonb, 'expected_total', 1500) || %L)) $$,
     tests.acting('c1000000-0000-4000-8000-000000000035', 'a0000000-0000-0000-0000-0000000000a3', 1500, 'b1e00000-0000-0000-0000-000000000001'))),
   'bad_proof', 'a member of another org cannot be named');
 select tests.logout();
@@ -371,7 +418,7 @@ select is(public.save_held_order(tests.held('c4000000-0000-4000-8000-00000000000
 select is(public.update_held_order(tests.held('c4000000-0000-4000-8000-000000000001', 'a0000000-0000-0000-0000-0000000000a4', 'resume',
     jsonb_build_object('approval', jsonb_build_object('approver_member_id', 'a0000000-0000-0000-0000-0000000000a1',
       'key_id', tests.key_of('a0000000-0000-0000-0000-0000000000a1'),
-      'proof', tests.sign('takeover|c4000000-0000-4000-8000-000000000001|a0000000-0000-0000-0000-0000000000a4')))), 'resume'),
+      'proof', tests.sign('takeover|resume|c4000000-0000-4000-8000-000000000001|a0000000-0000-0000-0000-0000000000a4')))), 'resume'),
   '{"ok": true, "version": 4}'::jsonb, 'the manager takes it over with the owner''s signed approval');
 select is((select owner_user_id from public.held_orders where cart_uuid = 'c4000000-0000-4000-8000-000000000001'),
   '44444444-4444-4444-4444-444444444444'::uuid, 'the takeover changes the owner');
@@ -462,7 +509,7 @@ select is(public.retry_sync_failure('c1000000-0000-4000-8000-000000000050'),
 select is((select resolution from public.sync_failures where client_uuid = 'c1000000-0000-4000-8000-000000000050'), 'synced',
   'and settles the failure');
 select is((select created_by from public.orders where client_uuid = 'c1000000-0000-4000-8000-000000000050'),
-  '44444444-4444-4444-4444-444444444444'::uuid, 'an unsigned payload is attributed to whoever retried it');
+  '33333333-3333-3333-3333-333333333333'::uuid, 'a retried unsigned payload stays the reporting cashier''s, not the manager''s');
 select is(public.retry_sync_failure('c1000000-0000-4000-8000-000000000050'),
   '{"ok": true, "receipt_number": "A1-R1-000050"}'::jsonb, 'retrying again replays, no second sale');
 select is(tests.hint_of($$ select public.resolve_sync_item('failure', 'c5000000-0000-4000-8000-0000000000a1', '  ') $$),
@@ -519,7 +566,8 @@ select is((select count(*) from (
 select ok(((select r from pull1) -> 'members') @> '[{"member_id":"a0000000-0000-0000-0000-0000000000a3"}]',
   'members of the branch come with the pull');
 select ok(not ((select r from pull1)::text like '%secret%'), 'no key secret is ever pulled');
-select is(((select r from pull1) -> 'members' -> 0 -> 'wrapped'), tests.test_wrapped(), 'the wrapped key is');
+select is((select m -> 'wrapped' from jsonb_array_elements((select r from pull1) -> 'members') m
+           where m ->> 'member_id' = 'a0000000-0000-0000-0000-0000000000a3'), tests.test_wrapped(), 'the cashier''s wrapped key is');
 select ok(not ((select r from pull1) -> 'variants')::text like '%cost%', 'costs are not sent to the till');
 select is((select r ->> 'last_seq' from pull1)::bigint, 50::bigint, 'the register''s last receipt seq');
 select is(jsonb_array_length((select r from pull1) -> 'held'), 2, 'held orders of this register are pulled');
@@ -527,6 +575,174 @@ select is(jsonb_array_length(public.pos_sync_pull('a1e00000-0000-0000-0000-00000
   'nothing new after the cursor');
 select is(tests.hint_of($$ select public.pos_sync_pull('b1e00000-0000-0000-0000-000000000001', '0', null, null) $$),
   'register_unavailable', 'a register of another org cannot be pulled');
+select tests.logout();
+
+-- ===========================================================================
+-- Review fixes
+-- ===========================================================================
+-- Device mode needs a device that holds or held the register.
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is(tests.hint_of($$ select public.complete_order(tests.dsale('c1000000-0000-4000-8000-000000000060', 60,
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":999,"tax_rate_bp":0}]', 999,
+    '{"device_id":"d0000000-0000-4000-8000-0000000000ee"}')) $$),
+  'unknown_device', 'an unregistered device can''t use device mode (archived items, old prices, closed shifts)');
+-- A signature covers the goods and the tender: changing them breaks it.
+create temp table signed_sale as select tests.dsale('c1000000-0000-4000-8000-000000000061', 61,
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":999,"tax_rate_bp":0}]', 999,
+    tests.acting('c1000000-0000-4000-8000-000000000061', 'a0000000-0000-0000-0000-0000000000a4', 999)) as p;
+select tests.logout();
+select tests.login_as('11111111-1111-1111-1111-111111111111');
+select is(tests.hint_of($$ select public.complete_order(jsonb_set((select p from signed_sale), '{payments,0,method}', '"card"')) $$),
+  'bad_proof', 'swapping cash for card under someone''s signature is refused');
+select is(tests.hint_of($$ select public.complete_order(jsonb_set((select p from signed_sale), '{client_created_at}', to_jsonb(now() - interval '1 day'))) $$),
+  'bad_proof', 'backdating a signed sale is refused');
+select is(tests.hint_of($$ select public.complete_order((select p from signed_sale)) $$), 'ok', 'the untouched signed sale syncs');
+select tests.logout();
+-- A retried unsigned payload keeps the cashier's limits (the manager's session doesn't lend its role).
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+create temp table greedy as select tests.dsale('c1000000-0000-4000-8000-000000000062', 62,
+  '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":10,"unit_price":999,"tax_rate_bp":0}]', 0,
+  '{"order_discount":{"kind":"percent","value":10000}}') as p;
+grant select on greedy to authenticated;
+select public.report_sync_failure((select p from greedy), 'approval_required', null);
+select tests.logout();
+select tests.login_as('44444444-4444-4444-4444-444444444444');
+select is(public.retry_sync_failure('c1000000-0000-4000-8000-000000000062') ->> 'hint', 'approval_required',
+  'a manager''s retry doesn''t approve a cashier''s 100% discount');
+select tests.logout();
+-- Another member can't overwrite a failure someone else reported.
+select tests.login_as('11111111-1111-1111-1111-111111111111');
+select public.report_sync_failure((select p from greedy) || '{"note":"mine now"}', 'x', null);
+select tests.logout();
+select is((select payload ->> 'note' from public.sync_failures where client_uuid = 'c1000000-0000-4000-8000-000000000062'), null,
+  'another member''s report doesn''t replace the payload');
+-- An approval to resume someone's held cart doesn't let anyone discard it.
+select tests.login_as('11111111-1111-1111-1111-111111111111');
+select public.save_held_order(tests.held('c4000000-0000-4000-8000-000000000002', 'a0000000-0000-0000-0000-0000000000a3', 'hold'));
+select is(public.update_held_order(tests.held('c4000000-0000-4000-8000-000000000002', 'a0000000-0000-0000-0000-0000000000a4', 'discard',
+    jsonb_build_object('approval', jsonb_build_object('approver_member_id', 'a0000000-0000-0000-0000-0000000000a1',
+      'key_id', tests.key_of('a0000000-0000-0000-0000-0000000000a1'),
+      'proof', tests.sign('takeover|resume|c4000000-0000-4000-8000-000000000002|a0000000-0000-0000-0000-0000000000a4')))), 'discard') ->> 'reason',
+  'approval_required', 'a resume approval can''t be used to discard');
+select tests.logout();
+-- A key revoked more than a week ago verifies nothing, whatever date the device claims.
+update private.member_keys set revoked_at = now() - interval '8 days'
+where member_id = 'a0000000-0000-0000-0000-0000000000a3' and revoked_at is null;
+select tests.login_as('11111111-1111-1111-1111-111111111111');
+select is(tests.hint_of($$ select public.complete_order(tests.dsale('c1000000-0000-4000-8000-000000000063', 63,
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":999,"tax_rate_bp":0}]', 999,
+    (select a from cashier_proof) || jsonb_build_object('sign_total', 999, 'client_uuid', 'c1000000-0000-4000-8000-000000000063')
+      || jsonb_build_object('client_created_at', now() - interval '9 days'))) $$),
+  'bad_proof', 'a key revoked over a week ago is refused, even for a backdated sale');
+select tests.logout();
+-- A manager who left after approving offline: the approval still counts (key made as a manager), flagged.
+update public.org_members set status = 'disabled' where id = 'a0000000-0000-0000-0000-0000000000a4';
+update private.member_keys set revoked_at = null where member_id = 'a0000000-0000-0000-0000-0000000000a3' and revoked_at < now();
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is(tests.hint_of(format($$ select public.complete_order(tests.dsale('c1000000-0000-4000-8000-000000000064', 64,
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":10,"unit_price":999,"tax_rate_bp":0}]', 4995,
+    %L)) $$, '{"order_discount":{"kind":"percent","value":5000}}'::jsonb
+      || jsonb_build_object('approval', jsonb_build_object('approver_member_id', 'a0000000-0000-0000-0000-0000000000a4',
+           'key_id', tests.key_of('a0000000-0000-0000-0000-0000000000a4'), 'amount', 4995,
+           'proof', tests.sign('approve|c1000000-0000-4000-8000-000000000064|4995'))))),
+  'ok', 'an approval signed by a manager who left since still lands');
+select is(tests.flags_of('c1000000-0000-4000-8000-000000000064'), '{approver_inactive,offline_approval}', 'flagged approver_inactive');
+-- A cashier's key never approves, active or not.
+select is(tests.hint_of(format($$ select public.complete_order(tests.dsale('c1000000-0000-4000-8000-000000000065', 65,
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":10,"unit_price":999,"tax_rate_bp":0}]', 4995,
+    %L)) $$, '{"order_discount":{"kind":"percent","value":5000}}'::jsonb
+      || jsonb_build_object('approval', jsonb_build_object('approver_member_id', 'a0000000-0000-0000-0000-0000000000a3',
+           'key_id', tests.key_of('a0000000-0000-0000-0000-0000000000a3'), 'amount', 4995,
+           'proof', tests.sign('approve|c1000000-0000-4000-8000-000000000065|4995'))))),
+  'approval_required', 'a cashier''s key can''t approve');
+select tests.logout();
+update public.org_members set status = 'active' where id = 'a0000000-0000-0000-0000-0000000000a4';
+-- A refused sale a manager closed by hand is settled: the till's next send learns it.
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+create temp table closed_sale as select tests.dsale('c1000000-0000-4000-8000-000000000066', 66,
+  '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":5,"tax_rate_bp":0}]', 5) as p;
+grant select on closed_sale to authenticated;
+select public.report_sync_failure((select p from closed_sale), 'price_unknown', null);
+select tests.logout();
+select tests.login_as('44444444-4444-4444-4444-444444444444');
+select public.resolve_sync_item('failure', 'c1000000-0000-4000-8000-000000000066', 're-entered by hand');
+select tests.logout();
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is(public.complete_order((select p from closed_sale)) ->> 'dismissed', 'true', 'the till learns the sale was closed by hand');
+select is((select count(*) from public.orders where client_uuid = 'c1000000-0000-4000-8000-000000000066'), 0::bigint, 'and no order is made');
+select tests.logout();
+
+-- ===========================================================================
+-- Owner/manager keys: enrolled per till, never pulled, capped offline
+-- ===========================================================================
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+create temp table pulled as select public.pos_sync_pull('a1e00000-0000-0000-0000-000000000001', '0', tests.upper_now(), null) as r;
+select is((select count(*) from jsonb_array_elements((select r from pulled) -> 'members') m
+           where m ->> 'role' in ('owner', 'manager') and m -> 'wrapped' <> 'null'::jsonb), 0::bigint,
+  'no owner or manager key is ever pulled');
+select isnt((select m ->> 'key_id' from jsonb_array_elements((select r from pulled) -> 'members') m
+             where m ->> 'member_id' = 'a0000000-0000-0000-0000-0000000000a3'), null, 'the cashier''s own key is');
+select ok(((select r from pulled) -> 'till_keys') @> jsonb_build_array(jsonb_build_object(
+  'member_id', 'a0000000-0000-0000-0000-0000000000a1', 'key_id', tests.key_of('a0000000-0000-0000-0000-0000000000a1'))),
+  'the till learns which of its enrolled keys still work');
+-- Enrollment: on the register's current device, with the approver's PIN checked by the server.
+select is(public.enroll_till_key('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000ff',
+    'a0000000-0000-0000-0000-0000000000a1', '0000', tests.test_secret(), tests.test_wrapped()) ->> 'reason', 'wrong_pin',
+  'a wrong PIN enrolls nothing (and counts as a failed attempt)');
+select is(public.enroll_till_key('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000ff',
+    'a0000000-0000-0000-0000-0000000000a3', '4826', tests.test_secret(), tests.test_wrapped()) ->> 'reason', 'not_approver',
+  'cashiers aren''t enrolled as approvers');
+select is(tests.hint_of($$ select public.enroll_till_key('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000a1',
+    'a0000000-0000-0000-0000-0000000000a1', '2580', tests.test_secret(), tests.test_wrapped()) $$), 'unknown_device',
+  'only on the register''s current device');
+select is(public.enroll_till_key('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000ff',
+    'a0000000-0000-0000-0000-0000000000a1', '2580', tests.test_secret(), tests.test_wrapped()) ->> 'ok', 'true',
+  'the owner enrolls on the till with their PIN');
+select tests.logout();
+select is((select count(*) from private.member_keys where member_id = 'a0000000-0000-0000-0000-0000000000a1'
+           and register_id = 'a1e00000-0000-0000-0000-000000000001' and revoked_at is null), 1::bigint,
+  'one live key per approver per till');
+select is((select count(*) from public.audit_log where action = 'till_key.enroll'), 1::bigint, 'enrollment is audited');
+-- An owner's own key (set_my_pin) never signs on a till; a till key signs only for its register.
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is(tests.hint_of(format($$ select public.complete_order(tests.dsale('c1000000-0000-4000-8000-000000000070', 70,
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":10,"unit_price":999,"tax_rate_bp":0}]', 4995,
+    %L)) $$, '{"order_discount":{"kind":"percent","value":5000}}'::jsonb
+      || jsonb_build_object('approval', jsonb_build_object('approver_member_id', 'a0000000-0000-0000-0000-0000000000a1',
+           'key_id', tests.own_key_of('a0000000-0000-0000-0000-0000000000a1'),
+           'amount', 4995, 'proof', tests.sign('approve|c1000000-0000-4000-8000-000000000070|4995'))))),
+  'approval_required', 'an owner''s own key doesn''t approve on a till');
+select is(tests.hint_of(format($$ select public.complete_order(tests.dsale('c1000000-0000-4000-8000-000000000071', 71,
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":10,"unit_price":999,"tax_rate_bp":0}]', 4995,
+    %L)) $$, '{"order_discount":{"kind":"percent","value":5000},"register_id":"a1e00000-0000-0000-0000-000000000002","shift_id":"a5f00000-0000-0000-0000-0000000000f1","device_id":"d0000000-0000-4000-8000-0000000000a2"}'::jsonb
+      || jsonb_build_object('approval', jsonb_build_object('approver_member_id', 'a0000000-0000-0000-0000-0000000000a4',
+           'key_id', tests.key_of('a0000000-0000-0000-0000-0000000000a4'), 'amount', 4995,
+           'proof', tests.sign('approve|c1000000-0000-4000-8000-000000000071|4995'))))),
+  'approval_required', 'a key enrolled on R1 doesn''t approve on R2');
+select tests.logout();
+-- Offline approvals stop at the org's cap; above it the till asks online (approval_id).
+update public.organizations set max_offline_approval_bp = 2000, max_offline_approval_amount = 50000
+where id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is(tests.hint_of(format($$ select public.complete_order(tests.dsale('c1000000-0000-4000-8000-000000000072', 72,
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":10,"unit_price":999,"tax_rate_bp":0}]', 7992,
+    %L)) $$, '{"order_discount":{"kind":"amount","value":1998}}'::jsonb
+      || jsonb_build_object('approval', jsonb_build_object('approver_member_id', 'a0000000-0000-0000-0000-0000000000a4',
+           'key_id', tests.key_of('a0000000-0000-0000-0000-0000000000a4'), 'amount', 1998,
+           'proof', tests.sign('approve|c1000000-0000-4000-8000-000000000072|1998'))))),
+  'ok', 'a 20% discount approved on the till is within the cap');
+select is(tests.hint_of(format($$ select public.complete_order(tests.dsale('c1000000-0000-4000-8000-000000000073', 73,
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":10,"unit_price":999,"tax_rate_bp":0}]', 7991,
+    %L)) $$, '{"order_discount":{"kind":"amount","value":1999}}'::jsonb
+      || jsonb_build_object('approval', jsonb_build_object('approver_member_id', 'a0000000-0000-0000-0000-0000000000a4',
+           'key_id', tests.key_of('a0000000-0000-0000-0000-0000000000a4'), 'amount', 1999,
+           'proof', tests.sign('approve|c1000000-0000-4000-8000-000000000073|1999'))))),
+  'approval_required', 'one piaster over 20% needs the online approval');
+select tests.logout();
+
+-- Registers' device ids are for owners/managers.
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is((select count(*) from public.register_devices), 0::bigint, 'cashiers can''t read device ids');
 select tests.logout();
 
 -- ===========================================================================

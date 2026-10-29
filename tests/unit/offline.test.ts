@@ -4,13 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gtinCheckDigit } from "@/lib/barcode";
 import { emptyCart, priceCart, type Cart } from "@/features/pos/cart/cart-reducer";
 import { findCode, searchVariants } from "@/features/pos/offline/catalog";
-import { PosDb, type RegisterConfig } from "@/features/pos/offline/db";
+import { PosDb, setMeta, type RegisterConfig } from "@/features/pos/offline/db";
 import { forgetKeys, verifyPin } from "@/features/pos/offline/identity";
-import { createMemberKey, importSigningKey, lockAfterFailure, proofMessage, sign } from "@/features/pos/offline/keys";
+import { createMemberKey, importSigningKey, lockAfterFailure, proofMessage, saleDigest, sign } from "@/features/pos/offline/keys";
 import { queueCustomer, queueHold, queueOpenShift, queueSale, receiptNumber } from "@/features/pos/offline/outbox";
-import { applyPage, pullAll } from "@/features/pos/offline/pull";
+import { applyPage } from "@/features/pos/offline/pull";
 import { backoffMs, FAILED_RETRY_MS, SyncEngine } from "@/features/pos/offline/sync-engine";
-import type { Outcome, PullAnswer, Transport } from "@/features/pos/offline/transport";
+import { classify, type Outcome, type PullAnswer, type Transport } from "@/features/pos/offline/transport";
 import type { PosVariant } from "@/features/pos/types";
 
 // ---------------------------------------------------------------------------
@@ -36,13 +36,14 @@ function pullAnswer(patch: Partial<PullAnswer> = {}): PullAnswer {
     customers: [],
     stock: [{ variant_id: "v1", on_hand: 10 }],
     held: [],
-    org: { id: "org", name: "Org", max_cashier_discount_bp: 1000, prices_include_tax: true, sync_alert_hours: 4 },
+    org: { id: "org", name: "Org", max_cashier_discount_bp: 1000, prices_include_tax: true, sync_alert_hours: 4, max_offline_approval_bp: 2000, max_offline_approval_amount: 50000 },
     store: { id: "store", name: "Maadi", code: "MAADI", phone: null, address: null, receipt_header: null, receipt_footer: null, scale_barcode: { prefixes: ["20", "21", "22", "23", "24", "25", "26", "27", "28"], plu_length: 5, value: "weight" }, is_active: true },
     register: { id: REGISTER, name: "R1", code: "R1", is_active: true },
     last_seq: 122,
     shift: { id: "shift-1", opened_at: "2026-10-30T08:00:00Z", opened_by_name: "Mona" },
     device: null,
     members: [{ member_id: ME.memberId, user_id: ME.userId, name: "Mona", role: "cashier", key_id: null, wrapped: null }],
+    till_keys: [],
     ...patch,
   };
 }
@@ -70,6 +71,7 @@ function fakeTransport() {
     pull: vi.fn(async () => ok(pullAnswer())),
     heartbeat: vi.fn(async () => ok({ ok: true })),
     claim: vi.fn(async () => ok({ ok: true, last_seq: 122 })),
+    heldOrder: vi.fn(async (): Promise<Outcome<PullAnswer["held"][number] | null>> => ok(null)),
     refreshSession: vi.fn(async () => false),
   };
   return t as typeof t & Transport;
@@ -131,9 +133,26 @@ describe("member keys", () => {
   it("signs exactly like pgcrypto (vector shared with 11_offline.test.sql)", async () => {
     const secret = new Uint8Array(createHash("sha256").update("test-member-key").digest());
     const key = await importSigningKey(secret);
-    expect(await sign(key, proofMessage.sale("c1", "r1", "m1", 1200))).toBe(
-      "53f99f23fd096d99e830bb893af288dc208cb6f81d7918d8e24a8ff470225e62",
+    expect(await sign(key, "sale|c1|r1|m1|1200")).toBe("53f99f23fd096d99e830bb893af288dc208cb6f81d7918d8e24a8ff470225e62");
+  });
+
+  it("digests a sale exactly like private.sale_digest (vector from SQL)", () => {
+    const digest = saleDigest({
+      lines: [
+        { variant_id: "v1", quantity: 250, unit_price: 48000, tax_rate_bp: 0, discount: { kind: "percent", value: 1000 }, scale_barcode: null },
+        { variant_id: "v2", quantity: 2, unit_price: 700, tax_rate_bp: 1400, discount: null, scale_barcode: "2100123002502" },
+      ],
+      order_discount: { kind: "amount", value: 500 },
+      payments: [
+        { method: "cash", amount: 12000, tendered: 20000 },
+        { method: "card", amount: 1400, tendered: null },
+      ],
+      client_created_at: "2026-10-30T09:15:00.123Z",
+    });
+    expect(digest).toBe(
+      "v1:250:48000:0:percent:1000:;v2:2:700:1400:::2100123002502|amount:500|cash:12000:20000;card:1400:|2026-10-30T09:15:00.123Z",
     );
+    expect(proofMessage.sale("c1", "r1", "m1", 1200, digest)).toBe(`sale|c1|r1|m1|1200|${digest}`);
   });
 
   it("locks like the server: 15 min at 5, doubling, capped at 24 h", () => {
@@ -301,15 +320,91 @@ describe("sync engine", () => {
     expect(t.sent[0].customer_id).toBe("c-server");
   });
 
-  it("lets the server's copy win when a held-order change is refused", async () => {
+  it("lets the server's copy win when a held-order change is refused (no full re-pull)", async () => {
     const t = fakeTransport();
-    await queueHold(db, await cartWith([{ id: "v1", qty: 1 }]), config, ME, ME.memberId);
+    const cart = await cartWith([{ id: "v1", qty: 1 }]);
+    await queueHold(db, cart, config, ME, ME.memberId);
+    await setMeta(db, "pullCursor", "100");
     t.saveHeld.mockResolvedValueOnce(ok({ ok: false, reason: "conflict", version: 4 }));
-    await pullAll(db, t, REGISTER);
+    t.heldOrder.mockResolvedValueOnce(
+      ok({ cart_uuid: cart.clientUuid, owner_member_id: "m-other", owner_user_id: "u-other", cart: { ...cart, lines: [] }, status: "resumed", version: 4, parked_at: "x" }),
+    );
     await new SyncEngine(db, t, ctx, clock).run();
-    const row = (await db.outbox.toArray())[0];
-    expect(row).toMatchObject({ status: "done", result: { rejected: "conflict" } });
-    expect(t.pull).toHaveBeenLastCalledWith(REGISTER, "0", null, null);
+    expect((await db.outbox.toArray())[0]).toMatchObject({ status: "done", result: { rejected: "conflict" } });
+    expect(await db.held.get(cart.clientUuid)).toMatchObject({ status: "resumed", version: 4, ownerMemberId: "m-other" });
+    expect(t.pull).toHaveBeenLastCalledWith(REGISTER, "100", null, null);
+  });
+
+  it("drains a sale a manager closed by hand, and reported failures no longer hold sign-out", async () => {
+    const t = fakeTransport();
+    const sale = await sell(await cartWith([{ id: "v1", qty: 1 }]));
+    t.answer({ ok: false, kind: "permanent", hint: "price_unknown", detail: null });
+    const engine = new SyncEngine(db, t, ctx, clock);
+    await engine.run();
+    expect((await db.outbox.toArray())[0]).toMatchObject({ status: "failed", reported: true });
+    t.answer(ok({ order_id: null, receipt_number: null, replayed: false, dismissed: true }));
+    now += FAILED_RETRY_MS;
+    await engine.run();
+    expect(await db.sales.get(sale.clientUuid)).toMatchObject({ syncStatus: "done" });
+  });
+
+  it("treats a repeatable error without a key as a refusal, so the queue keeps moving", async () => {
+    expect(classify({ code: "22P02", message: "bad uuid" }, 400)).toMatchObject({ kind: "permanent", hint: "22P02" });
+    expect(classify({ code: "57014", message: "timeout" }, 500)).toMatchObject({ kind: "transient" });
+    expect(classify({ code: "", message: "Failed to fetch" }, 0)).toMatchObject({ kind: "network" });
+    expect(classify({ code: "PGRST301" }, 401)).toMatchObject({ kind: "auth" });
+  });
+
+  it("asks for a new shift when the server refuses one, and rescues the sales queued on it", async () => {
+    const t = fakeTransport();
+    await db.config.put({ ...config, shift: null });
+    await queueOpenShift(db, REGISTER, 0, "Mona");
+    config = (await db.config.get("register"))!;
+    const deadShift = config.shift!.id;
+    const sale = await sell(await cartWith([{ id: "v1", qty: 1 }]));
+    t.pull.mockResolvedValue(ok(pullAnswer({ shift: null })));
+    t.openShift.mockResolvedValueOnce({ ok: false, kind: "permanent", hint: "register_unavailable", detail: null });
+    t.answer({ ok: false, kind: "permanent", hint: "shift_not_open", detail: null });
+    const engine = new SyncEngine(db, t, ctx, clock);
+    await engine.run();
+    expect((await db.config.get("register"))!.shift).toBeNull();
+    expect(await db.sales.get(sale.clientUuid)).toMatchObject({ syncStatus: "failed" });
+
+    await queueOpenShift(db, REGISTER, 0, "Mona");
+    t.openShift.mockResolvedValueOnce(ok("server-shift"));
+    await engine.run();
+    expect(t.sent.at(-1)).toMatchObject({ client_uuid: sale.clientUuid, shift_id: "server-shift" });
+    expect(await db.sales.get(sale.clientUuid)).toMatchObject({ syncStatus: "done" });
+    expect(deadShift).not.toBe("server-shift");
+  });
+
+  it("also moves those sales onto a shift the server already had open", async () => {
+    const t = fakeTransport();
+    await db.config.put({ ...config, shift: null });
+    await queueOpenShift(db, REGISTER, 0, "Mona");
+    config = (await db.config.get("register"))!;
+    const sale = await sell(await cartWith([{ id: "v1", qty: 1 }]));
+    t.openShift.mockResolvedValueOnce({ ok: false, kind: "permanent", hint: "register_unavailable", detail: null });
+    t.answer({ ok: false, kind: "permanent", hint: "shift_not_open", detail: null });
+    const engine = new SyncEngine(db, t, ctx, clock);
+    await engine.run(); // the pull brings shift-1, open on the server
+    await engine.run();
+    expect(t.sent.at(-1)).toMatchObject({ client_uuid: sale.clientUuid, shift_id: "shift-1" });
+    expect(await db.sales.get(sale.clientUuid)).toMatchObject({ syncStatus: "done" });
+  });
+
+  it("stops between rows once stopped (another tab took the register)", async () => {
+    const t = fakeTransport();
+    await sell(await cartWith([{ id: "v1", qty: 1 }]));
+    await sell(await cartWith([{ id: "v1", qty: 2 }]));
+    const engine = new SyncEngine(db, t, ctx, clock);
+    t.completeOrder.mockImplementationOnce(async (p: Record<string, unknown>) => {
+      t.sent.push(p);
+      engine.stop();
+      return ok({ order_id: "o", receipt_number: "x", replayed: false }) as Outcome<never>;
+    });
+    await engine.run();
+    expect(t.sent).toHaveLength(1);
   });
 
   it("keeps a held cart with queued changes over the pulled copy", async () => {

@@ -33,7 +33,7 @@ export async function pullAll(db: PosDb, transport: Pick<Transport, "pull">, reg
 export async function applyPage(db: PosDb, a: PullAnswer) {
   await db.transaction(
     "rw",
-    [db.config, db.counter, db.categories, db.products, db.variants, db.stock, db.customers, db.members, db.held, db.outbox],
+    [db.config, db.counter, db.categories, db.products, db.variants, db.stock, db.customers, db.members, db.tillKeys, db.held, db.outbox],
     async () => {
       const current = await db.config.get("register");
       // A shift opened on this till and not synced yet stays until its open_shift lands.
@@ -50,6 +50,8 @@ export async function applyPage(db: PosDb, a: PullAnswer) {
           maxCashierDiscountBp: a.org.max_cashier_discount_bp,
           pricesIncludeTax: a.org.prices_include_tax,
           syncAlertHours: a.org.sync_alert_hours,
+          maxOfflineApprovalBp: a.org.max_offline_approval_bp,
+          maxOfflineApprovalAmount: a.org.max_offline_approval_amount,
         },
         store: {
           id: a.store.id,
@@ -126,6 +128,10 @@ export async function applyPage(db: PosDb, a: PullAnswer) {
           wrapped: m.wrapped,
         })),
       );
+
+      // Till keys revoked on the server (new PIN, removed member, another device) leave this till.
+      const live = new Set(a.till_keys.map((k) => k.key_id));
+      await db.tillKeys.filter((k) => !live.has(k.keyId)).delete();
 
       // Held orders: a cart with changes still queued on this till keeps the local copy.
       const queued = new Set(

@@ -52,11 +52,13 @@ export async function openTill(page: Page, user = CASHIER, registerName = "كا�
   await expect(page.getByPlaceholder(/SKU/)).toBeVisible();
 }
 
+/** Unlocks the till (or, first time online, enrolls an owner/manager on it) with the member's PIN. */
 export async function unlock(page: Page, user: { name: string; pin: string }) {
   await expect(page.getByText("Who is selling?")).toBeVisible();
   await page.getByRole("radio", { name: user.name }).click();
   await page.getByPlaceholder("PIN").fill(user.pin);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByPlaceholder("PIN").press("Enter");
+  await expect(page.getByText("Who is selling?")).toBeHidden({ timeout: 30_000 });
 }
 
 /** Adds one tile, pays the exact amount in cash, closes the receipt. */

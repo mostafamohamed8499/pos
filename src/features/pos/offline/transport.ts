@@ -24,6 +24,10 @@ export function classify(error: PgError | null, status: number): Exclude<Outcome
   if (status === 401 || code === "28000" || code.startsWith("PGRST30")) return { ok: false, kind: "auth", hint: null, detail };
   // supabase-js reports a failed fetch (no answer) as status 0 with an empty code.
   if (!status || !code) return { ok: false, kind: "network", hint: null, detail };
+  // Bad data, a broken constraint or a refused request repeats on every retry: refused, not "try later".
+  if (/^(22|23|42)/.test(code) || code.startsWith("PGRST1") || (status >= 400 && status < 500 && status !== 408 && status !== 429)) {
+    return { ok: false, kind: "permanent", hint: code, detail: detail ?? error?.message ?? null };
+  }
   return { ok: false, kind: "transient", hint: null, detail: detail ?? error?.message ?? code };
 }
 
@@ -70,7 +74,10 @@ export type PullAnswer = {
     cart_uuid: string; owner_member_id: string; owner_user_id: string; cart: unknown;
     status: "held" | "resumed" | "discarded" | "sold"; version: number; parked_at: string;
   }>;
-  org: { id: string; name: string; max_cashier_discount_bp: number; prices_include_tax: boolean; sync_alert_hours: number };
+  org: {
+    id: string; name: string; max_cashier_discount_bp: number; prices_include_tax: boolean; sync_alert_hours: number;
+    max_offline_approval_bp: number; max_offline_approval_amount: number;
+  };
   store: {
     id: string; name: string; code: string; phone: string | null; address: string | null; receipt_header: string | null;
     receipt_footer: string | null; scale_barcode: unknown; is_active: boolean;
@@ -83,6 +90,8 @@ export type PullAnswer = {
     member_id: string; user_id: string; name: string | null; role: "owner" | "manager" | "cashier";
     key_id: string | null; wrapped: { salt: string; iv: string; ct: string; iter: number } | null;
   }>;
+  /** Owner/manager keys enrolled on this register that still work. */
+  till_keys: Array<{ key_id: string; member_id: string }>;
 };
 
 export const transport = {
@@ -136,6 +145,42 @@ export const transport = {
       p_failed: p.failed,
       p_oldest_pending: p.oldestPending,
       p_app_version: p.appVersion,
+    }),
+
+  /** One held order as the server has it (after a held change was refused). */
+  async heldOrder(cartUuid: string): Promise<Outcome<PullAnswer["held"][number] | null>> {
+    try {
+      const res = await client()
+        .from("held_orders")
+        .select("cart_uuid, owner_member_id, owner_user_id, cart, status, version, parked_at")
+        .eq("cart_uuid", cartUuid)
+        .maybeSingle();
+      if (res.error) return classify(res.error, res.status);
+      return { ok: true, data: res.data as PullAnswer["held"][number] | null };
+    } catch {
+      return { ok: false, kind: "network", hint: null, detail: null };
+    }
+  },
+
+  /** Enrolls an owner/manager on this till: the server checks their PIN (throttled, audited). */
+  enrollTillKey: (p: { registerId: string; deviceId: string; memberId: string; pin: string; secret: string; wrapped: unknown }) =>
+    rpc<{ ok: boolean; key_id?: string; reason?: string }>("enroll_till_key", {
+      p_register_id: p.registerId,
+      p_device_id: p.deviceId,
+      p_member_id: p.memberId,
+      p_pin: p.pin,
+      p_secret: p.secret,
+      p_wrapped: p.wrapped as Json,
+    }),
+
+  /** An approval checked by the server (online): no offline cap. */
+  requestApproval: (p: { storeId: string; clientUuid: string; approverMemberId: string; pin: string; amount: number }) =>
+    rpc<{ ok: boolean; approval_id?: string; reason?: string }>("request_discount_approval", {
+      p_store_id: p.storeId,
+      p_order_client_uuid: p.clientUuid,
+      p_approver_member_id: p.approverMemberId,
+      p_pin: p.pin,
+      p_amount: p.amount,
     }),
 
   claim: (registerId: string, deviceId: string, force: boolean) =>

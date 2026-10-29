@@ -450,13 +450,16 @@
       "errors": {
         "wrong_pin": "Wrong PIN.",
         "locked": "This PIN is locked after wrong attempts. Try again in 15 minutes.",
-        "no_pin": "This manager has no PIN.",
         "not_approver": "This person can't approve in this branch.",
-        "network": "Couldn't connect, try again.",
-        "too_many_attempts": "Too many wrong attempts. Try again in an hour.",
         "blocked": "This PIN is blocked on this device after too many wrong attempts.",
-        "no_key": "This manager hasn't set a PIN for offline use."
-      }
+        "no_key": "This manager hasn't set a PIN for offline use.",
+        "no_pin": "This manager has no PIN.",
+        "too_many_attempts": "Too many wrong attempts. Try again in an hour.",
+        "not_enrolled": "This manager hasn't set up this till, and there's no connection. Approving needs the internet.",
+        "offline_cap": "The discount is above the offline approval limit. Approving needs the internet.",
+        "unexpected": "Something went wrong. Try again."
+      },
+      "noTillApprovers": "No owner or manager has set up this till. They do it from the \"Who is selling?\" screen while online."
     },
     "customer": {
       "title": "Customer",
@@ -588,7 +591,9 @@
       "conflict": "The held order was changed on another device.",
       "not_owner": "The held order belongs to someone else.",
       "gone": "The held order no longer exists.",
-      "customer_rejected": "The server didn't accept the customer."
+      "customer_rejected": "The server didn't accept the customer.",
+      "unknown_device": "This device isn't registered on this register.",
+      "too_many": "Too many waiting items on this register."
     },
     "scanIgnored": "Scan ignored during payment.",
     "tab": {
@@ -620,7 +625,6 @@
       "description": "{store} · {register}. Pick your name and enter your PIN.",
       "noMembers": "No one has a PIN on this till yet. Set a PIN in POS settings.",
       "who": "Staff member",
-      "noPinYet": "You haven't set a PIN yet. You can continue, but set one in POS settings to switch users offline.",
       "pin": "PIN",
       "unlock": "Continue",
       "switchUser": "Switch user",
@@ -629,8 +633,16 @@
         "locked": "This PIN is locked for now after wrong attempts.",
         "lockedUntil": "This PIN is locked. Try again at {time}.",
         "blocked": "This PIN is blocked on this device after too many wrong attempts. Set a new PIN in settings.",
-        "no_key": "This person hasn't set a PIN for offline use."
-      }
+        "no_key": "This person hasn't set a PIN for offline use.",
+        "weak_pin": "Weak PIN: avoid repeated or sequential digits.",
+        "offline": "No connection. Set the PIN when the internet is back."
+      },
+      "setPinTitle": "Set your PIN",
+      "setPinDescription": "A PIN (4 to 6 digits) is needed to sell on this till and switch users offline. This needs the internet.",
+      "setPin": "Save PIN",
+      "enrollTitle": "Set up this till",
+      "enrollDescription": "Enter your PIN once while online. You can then open this till and approve on it without internet. Your key never goes to any other device.",
+      "enroll": "Set up this till"
     },
     "sync": {
       "title": "Sync",
@@ -662,7 +674,8 @@
       },
       "signOutBlockedTitle": "You can't sign out yet",
       "signOutBlockedDescription": "This device has {pending} changes not sent yet and {failed} refused. Sign out once they're sent, or they stay on this device only. Don't clear browser data."
-    }
+    },
+    "alreadySold": "This order was already sold ({number}). It wasn't recorded again."
   },
   "posSettings": {
     "title": "POS settings",

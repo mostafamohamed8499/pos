@@ -140,11 +140,11 @@ insert into public.member_pins (member_id, org_id, pin_hash) values
    extensions.crypt('2580', extensions.gen_salt('bf', 8))),
   ('d2000000-0000-4000-8000-000000000002', 'd1000000-0000-4000-8000-000000000001',
    extensions.crypt('1470', extensions.gen_salt('bf', 8)));
-insert into private.member_keys (org_id, member_id, user_id, secret, wrapped) values
-  ('d1000000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001',
+insert into private.member_keys (org_id, member_id, user_id, role, secret, wrapped) values
+  ('d1000000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001', 'owner',
    decode('S+ZAwtVkuWzApwRa2k2Qkf8MAnXdFSuz0RTZIKkNgUw=', 'base64'),
    '{"salt":"/juzUCSP7xU2Ibi+ivDDqA==","iv":"mdxaN0RJ/tmXBAjq","ct":"ftmpGmG9spwrYChaWPfzwCGml8plQoVfQ0vTHfeqTG5Rks4n+Fd4yYro73/UzIqZ","iter":600000}'),
-  ('d1000000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000002',
+  ('d1000000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000002', 'cashier',
    decode('tGukDqeKzruChNx78BACHg9R23EeXnbZR0yyYJGwKGg=', 'base64'),
    '{"salt":"ZlA2FnWKImceYmVzX+WeRA==","iv":"57SPF7FKiPiD5zrS","ct":"/MQ6mvnAlHbNNPv13EkMj5CS8zjSZqYD9/x97p7yfBTgwbfhDWyIbx/tbj+70f52","iter":600000}');
 

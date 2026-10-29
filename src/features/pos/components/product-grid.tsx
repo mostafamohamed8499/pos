@@ -11,8 +11,8 @@ import type { Locale } from "@/i18n/config";
 import { formatEgp } from "@/lib/money";
 import { formatQuantity } from "@/lib/quantity";
 import { cn } from "@/lib/utils";
-import { PAGE_SIZE } from "../api";
 import { variantLabel } from "../format";
+import { PAGE_SIZE } from "../offline/catalog";
 import type { PosCategory, PosVariant } from "../types";
 
 export type ProductGridHandle = { focusSearch: () => void; reload: () => void };
