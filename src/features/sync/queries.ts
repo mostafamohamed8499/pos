@@ -42,6 +42,8 @@ export async function registerHealth(ctx: AppContext): Promise<RegisterHealth[]>
 
 export type SyncFailure = {
   clientUuid: string;
+  /** sale, return, exchange, close_shift, cash_movement or pos_events. */
+  kind: string;
   registerName: string;
   receiptSeq: number | null;
   total: number | null;
@@ -65,7 +67,7 @@ export async function openSyncItems(ctx: AppContext): Promise<{ failures: SyncFa
   const [failuresRes, flagsRes] = await Promise.all([
     supabase
       .from("sync_failures")
-      .select("client_uuid, payload, hint, attempts, last_at, register:registers(name)")
+      .select("client_uuid, kind, payload, hint, attempts, last_at, register:registers(name)")
       .eq("org_id", ctx.org.id)
       .is("resolved_at", null)
       .order("last_at", { ascending: false })
@@ -82,12 +84,15 @@ export async function openSyncItems(ctx: AppContext): Promise<{ failures: SyncFa
   if (flagsRes.error) throw flagsRes.error;
   return {
     failures: failuresRes.data.map((f) => {
-      const p = f.payload as { receipt_seq?: number; expected_total?: number };
+      // An exchange carries its return and its sale; the return is what failed first or together.
+      const raw = f.payload as { receipt_seq?: number; expected_total?: number; amount?: number; return?: { receipt_seq?: number; expected_total?: number } };
+      const p = f.kind === "exchange" ? (raw.return ?? {}) : raw;
       return {
         clientUuid: f.client_uuid,
+        kind: f.kind,
         registerName: f.register?.name ?? "—",
         receiptSeq: p.receipt_seq ?? null,
-        total: p.expected_total ?? null,
+        total: p.expected_total ?? (f.kind === "cash_movement" ? (raw.amount ?? null) : null),
         hint: f.hint,
         attempts: f.attempts,
         lastAt: f.last_at,

@@ -108,7 +108,12 @@
     "sell": "البيع",
     "settings": "الإعدادات",
     "posSettings": "نقطة البيع",
-    "sync": "المزامنة"
+    "sync": "المزامنة",
+    "control": "الرقابة",
+    "shifts": "الورديات",
+    "lossPrevention": "منع الخسائر",
+    "audit": "سجل التدقيق",
+    "permissions": "الصلاحيات"
   },
   "store": {
     "switch": "الفرع",
@@ -895,7 +900,15 @@
       "retryFailed": "ما زال مرفوضًا: {reason}",
       "dismiss": "إغلاق مع ملاحظة",
       "dismissNote": "ملاحظة (مطلوبة)",
-      "dismissed": "تم الإغلاق"
+      "dismissed": "تم الإغلاق",
+      "kinds": {
+        "sale": "بيع",
+        "return": "مرتجع",
+        "exchange": "استبدال",
+        "close_shift": "إغلاق وردية",
+        "cash_movement": "إيداع/سحب نقدي",
+        "pos_events": "حدث الدرج"
+      }
     },
     "flags": {
       "title": "للمراجعة",
@@ -910,7 +923,11 @@
         "receipt_number_conflict": "رقم إيصال مكرر",
         "offline_approval": "موافقة خصم بدون إنترنت",
         "member_inactive": "بيع من موظف لم يعد نشطًا",
-        "revoked_key": "رقم سري تم تغييره بعد البيع"
+        "revoked_key": "رقم سري تم تغييره بعد البيع",
+        "variance_pending": "عدّ درج في انتظار الاعتماد",
+        "closed_by_other": "درج عدّه كاشير آخر",
+        "other_cashier": "بيع على درج كاشير آخر (دون اتصال)",
+        "approver_inactive": "اعتمده شخص غادر"
       }
     },
     "banner": {
@@ -935,5 +952,141 @@
       "mismatch": "الرقمان غير متطابقين.",
       "weak": "رقم سري ضعيف: تجنب الأرقام المتكررة أو المتتالية."
     }
+  },
+  "controls": {
+    "from": "من",
+    "to": "إلى"
+  },
+  "permissions": {
+    "title": "الصلاحيات",
+    "description": "ما يُسمح للمديرين والكاشير بفعله. يطبّقه النظام على كل جهاز، متصلًا أو غير متصل.",
+    "matrixTitle": "حسب الدور",
+    "matrixDescription": "مسموح، أو يحتاج رمز المدير، أو ممنوع. المالك يستطيع كل شيء.",
+    "action": "الإجراء",
+    "keys": {
+      "max_discount": "أقصى خصم (%)",
+      "refund": "رد المبالغ",
+      "return_no_receipt": "مرتجع بدون إيصال أو بعد المهلة",
+      "void_line": "حذف صنف من السلة",
+      "void_cart": "إلغاء طلب كامل",
+      "price_override": "تغيير السعر",
+      "no_sale": "فتح الدرج بدون بيع",
+      "reprint": "إعادة طباعة إيصال",
+      "view_shift_totals": "عرض إجماليات الوردية (تقرير X)",
+      "cash_movement": "إيداع / سحب من الدرج"
+    },
+    "levels": {
+      "allow": "مسموح",
+      "approve": "برمز المدير",
+      "deny": "ممنوع"
+    },
+    "limit": "بدون اعتماد حتى (ج.م)",
+    "noLimit": "بدون حد",
+    "limitHint": "فوق الحد، يحتاج الرد أو حركة النقدية المسموحة إلى رمز المدير.",
+    "settingsTitle": "الدرج والمرتجعات",
+    "varianceThreshold": "فرق الدرج الذي يحتاج اعتمادًا (ج.م)",
+    "varianceThresholdHint": "إذا زاد فرق العدّ عن هذا يحتاج إغلاق الوردية إلى المدير.",
+    "returnWindow": "مهلة الإرجاع (أيام)",
+    "returnWindowHint": "بعدها يحتاج المرتجع إلى صلاحية \"بدون إيصال\".",
+    "invalid": "راجع القيم المدخلة.",
+    "save": "حفظ الصلاحيات",
+    "saved": "تم حفظ الصلاحيات. تصل إلى الأجهزة عند المزامنة التالية.",
+    "saveFailed": "تعذر حفظ الصلاحيات."
+  },
+  "shifts": {
+    "title": "الورديات",
+    "description": "أدراج {store}: العدّ والمتوقع والفروق.",
+    "status": "الحالة",
+    "statuses": {
+      "all": "الكل",
+      "open": "مفتوحة",
+      "closed": "مغلقة",
+      "pending": "في انتظار الاعتماد"
+    },
+    "empty": "لا توجد ورديات في هذه الفترة.",
+    "opened": "الفتح",
+    "register": "الجهاز",
+    "cashier": "الكاشير",
+    "counted": "المعدود",
+    "expected": "المتوقع",
+    "variance": "الفرق",
+    "approvedBadge": "معتمد",
+    "shiftTitle": "وردية {name}",
+    "closedOffline": "أُغلقت دون اتصال",
+    "pendingTitle": "فرق {amount} في انتظار الاعتماد",
+    "approve": "اعتماد",
+    "approved": "تم الاعتماد.",
+    "approveFailed": "تعذر الاعتماد.",
+    "drawer": "درج النقدية",
+    "opening": "نقدية البداية",
+    "cashSales": "مبيعات نقدية",
+    "cashRefunds": "مردودات نقدية",
+    "payIns": "إيداعات",
+    "payOuts": "مسحوبات ومصروفات",
+    "tenders": "الكارت والمحافظ",
+    "system": "النظام",
+    "terminal": "الماكينة (المدخل)",
+    "summary": "{sales} مبيعات ({salesTotal}) · {returns} مرتجعات ({returnsTotal}) · {voids} إلغاءات · {noSale} فتح بدون بيع",
+    "movements": "الإيداع والسحب",
+    "photo": "صورة الإيصال"
+  },
+  "lossPrevention": {
+    "title": "منع الخسائر",
+    "description": "لكل عضو: الإلغاءات والمرتجعات والخصومات وفتح الدرج بدون بيع وتغيير الأسعار وفروق الأدراج.",
+    "store": "الفرع",
+    "allStores": "كل الفروع",
+    "register": "الجهاز",
+    "allRegisters": "كل الأجهزة",
+    "empty": "لا شيء مسجل في هذه الفترة.",
+    "member": "العضو",
+    "cols": {
+      "sales": "المبيعات",
+      "voids": "الإلغاءات",
+      "refunds": "المرتجعات",
+      "discounts": "الخصومات",
+      "noSale": "بدون بيع",
+      "overrides": "تغيير أسعار",
+      "variance": "فرق الدرج"
+    },
+    "voidLines": "{count} أصناف · {amount}",
+    "voidCarts": "{count} طلبات · {amount}",
+    "noReceiptLate": "{noReceipt} بدون إيصال · {late} متأخر",
+    "approved": "{count} معتمد",
+    "shortOver": "{shifts} ورديات · عجز {short} · زيادة {over}",
+    "pending": "{count} في انتظار الاعتماد",
+    "eventsTitle": "الأحداث ({count})",
+    "kind": "النوع",
+    "allKinds": "كل الأنواع",
+    "kinds": {
+      "void_line": "حذف صنف",
+      "void_cart": "إلغاء طلب",
+      "no_sale": "فتح الدرج بدون بيع",
+      "reprint": "إعادة طباعة",
+      "price_override": "تغيير سعر",
+      "refund": "رد مبلغ",
+      "discount": "خصم",
+      "variance": "فرق درج"
+    },
+    "noEvents": "لا توجد أحداث.",
+    "when": "الوقت",
+    "amount": "المبلغ",
+    "ref": "المرجع",
+    "approvedShort": "معتمد",
+    "openShift": "فتح الوردية"
+  },
+  "audit": {
+    "title": "سجل التدقيق",
+    "descriptionOwner": "كل تغيير في الإعدادات والكتالوج وسجلات البيع في مؤسستك.",
+    "descriptionManager": "التغييرات في فروعك، وإجراءاتك أنت.",
+    "entity": "السجل",
+    "allEntities": "كل السجلات",
+    "action": "الإجراء",
+    "allActions": "كل الإجراءات",
+    "empty": "لا شيء في هذه الفترة.",
+    "when": "الوقت",
+    "actor": "بواسطة",
+    "changes": "التغييرات",
+    "fields": "{count} حقول",
+    "system": "النظام"
   }
 }
