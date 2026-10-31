@@ -4,6 +4,7 @@ import { createContext, useContext } from "react";
 import type { MemberRow, PosDb, RegisterConfig } from "./db";
 import type { Actor } from "./outbox";
 import type { SyncEngine } from "./sync-engine";
+import type { ShiftReportData } from "../receipt/shift-report-view";
 
 /** The running till: its database and sync engine, who is signed in and who is selling. */
 export type Till = {
@@ -17,6 +18,8 @@ export type Till = {
   actor: Actor & { role: MemberRow["role"] };
   /** Locks the till: the next member unlocks it with their PIN. */
   lock: () => void;
+  /** A drawer was closed here: the till shows (and prints) its Z-report, then asks for the next drawer. */
+  onShiftClosed: (z: ShiftReportData) => void;
 };
 
 export const TillContext = createContext<Till | null>(null);

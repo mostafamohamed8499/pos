@@ -89,7 +89,8 @@ create function tests.tenant_tables() returns setof text language sql immutable 
     'customers', 'shifts', 'orders', 'order_items', 'payments', 'returns', 'return_items',
     'subscriptions', 'audit_log', 'org_barcode_counters',
     'register_counters', 'member_pins', 'discount_approvals',
-    'variant_price_history', 'sync_flags', 'sync_failures', 'held_orders', 'register_devices'
+    'variant_price_history', 'sync_flags', 'sync_failures', 'held_orders', 'register_devices',
+    'role_permissions', 'cash_movements', 'pos_events'
   ]);
 $$;
 
@@ -270,3 +271,22 @@ insert into public.sync_failures (client_uuid, org_id, store_id, register_id, pa
    'a1e00000-0000-0000-0000-000000000001', '{}', 'price_unknown', '33333333-3333-3333-3333-333333333333'),
   ('c5000000-0000-4000-8000-0000000000b1', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001',
    'b1e00000-0000-0000-0000-000000000001', '{}', 'price_unknown', '22222222-2222-2222-2222-222222222222');
+
+-- ---------------------------------------------------------------------------
+-- Phase 5: cash movements and drawer events (role_permissions come from the org trigger)
+-- ---------------------------------------------------------------------------
+insert into public.cash_movements (org_id, store_id, register_id, shift_id, client_uuid, kind, amount, reason, member_id, created_by) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'a1e00000-0000-0000-0000-000000000001',
+   'a5f00000-0000-0000-0000-000000000001', gen_random_uuid(), 'pay_out', 1000, 'Fixture', 'a0000000-0000-0000-0000-0000000000a3',
+   '33333333-3333-3333-3333-333333333333'),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001', 'b1e00000-0000-0000-0000-000000000001',
+   'b5f00000-0000-0000-0000-000000000001', gen_random_uuid(), 'pay_in', 1000, 'Fixture', 'b0000000-0000-0000-0000-0000000000b2',
+   '22222222-2222-2222-2222-222222222222');
+
+insert into public.pos_events (org_id, store_id, register_id, shift_id, client_uuid, kind, member_id, user_id) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'a1e00000-0000-0000-0000-000000000001',
+   'a5f00000-0000-0000-0000-000000000001', gen_random_uuid(), 'no_sale', 'a0000000-0000-0000-0000-0000000000a3',
+   '33333333-3333-3333-3333-333333333333'),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b1000000-0000-0000-0000-000000000001', 'b1e00000-0000-0000-0000-000000000001',
+   'b5f00000-0000-0000-0000-000000000001', gen_random_uuid(), 'no_sale', 'b0000000-0000-0000-0000-0000000000b2',
+   '22222222-2222-2222-2222-222222222222');

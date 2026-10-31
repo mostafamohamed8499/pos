@@ -1,0 +1,172 @@
+-- Phase 5 test helpers: member keys, signed payloads (sales, returns, closes, cash movements,
+-- drawer events, approvals). Included after tenants.psql, as postgres.
+--
+-- Members of org A: owner a1 (PIN 258046), manager a4 (PIN 135792), cashier a3 (PIN 482613).
+-- Owner/manager keys are enrolled on A1/R1 (tests.key_of), so approvals are signed for R1.
+
+-- A pepsi (unit, 10 EGP) and a second R1 device-held register R2 for fresh shifts.
+insert into public.products (id, org_id, category_id, name_ar, name_en) values
+  ('ab000000-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', null, 'بيبسي', 'Pepsi');
+insert into public.product_variants (id, org_id, product_id, sell_by, price, cost, sku, track_inventory) values
+  ('a5000000-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'ab000000-0000-0000-0000-000000000002',
+   'unit', 1000, 700, 'PEPSI', true);
+insert into public.inventory_movements (org_id, store_id, variant_id, qty_delta, type, created_by) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000002',
+   100, 'opening', '11111111-1111-1111-1111-111111111111');
+
+-- Offline approval caps lifted (tested on their own).
+update public.organizations set max_offline_approval_bp = 10000, max_offline_approval_amount = 100000000
+where id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+
+create function tests.hint_of(p_sql text) returns text language plpgsql as $$
+declare
+  v_hint text;
+begin
+  execute p_sql;
+  return 'ok';
+exception when others then
+  get stacked diagnostics v_hint = pg_exception_hint;
+  return coalesce(nullif(v_hint, ''), sqlstate || ': ' || sqlerrm);
+end;
+$$;
+
+create function tests.sign(p_message text) returns text language sql as $$
+  select encode(extensions.hmac(convert_to(p_message, 'UTF8'), decode(tests.test_secret(), 'base64'), 'sha256'), 'hex');
+$$;
+
+-- The key a member signs with on A1/R1 (cashier: their own; owner/manager: enrolled on R1).
+create function tests.key_of(p_member uuid) returns uuid language plpgsql security definer as $$
+declare
+  v_member public.org_members%rowtype;
+  v_key uuid;
+begin
+  select * into v_member from public.org_members where id = p_member;
+  if v_member.role = 'cashier' then
+    return (select key_id from private.member_keys where member_id = p_member and revoked_at is null and register_id is null);
+  end if;
+  select key_id into v_key from private.member_keys
+  where member_id = p_member and revoked_at is null and register_id = 'a1e00000-0000-0000-0000-000000000001';
+  if v_key is null then
+    insert into private.member_keys (org_id, member_id, user_id, role, secret, wrapped, register_id, device_id)
+    values (v_member.org_id, p_member, v_member.user_id, v_member.role, decode(tests.test_secret(), 'base64'), '{}',
+            'a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000a1')
+    returning key_id into v_key;
+  end if;
+  return v_key;
+end;
+$$;
+
+create function tests.acting_fields(p_member uuid, p_message text) returns jsonb language sql as $$
+  select jsonb_build_object('acting_member_id', p_member, 'acting_key_id', tests.key_of(p_member),
+                            'member_proof', tests.sign(p_message));
+$$;
+
+-- A sale on A1/R1 by the device, signed by p_member.
+create function tests.sale(p_client uuid, p_seq bigint, p_shift uuid, p_lines jsonb, p_total bigint, p_payments jsonb,
+                           p_member uuid, p_extra jsonb default '{}') returns jsonb language plpgsql as $$
+declare
+  v jsonb := jsonb_build_object(
+    'client_uuid', p_client, 'device_id', 'd0000000-0000-4000-8000-0000000000a1',
+    'store_id', 'a1000000-0000-0000-0000-000000000001', 'register_id', 'a1e00000-0000-0000-0000-000000000001',
+    'shift_id', p_shift, 'receipt_seq', p_seq, 'client_created_at', now(), 'lines', p_lines,
+    'payments', p_payments, 'expected_total', p_total) || p_extra;
+begin
+  return v || tests.acting_fields(p_member, format('sale|%s|%s|%s|%s|%s', p_client,
+    'a1e00000-0000-0000-0000-000000000001', p_member, p_total, private.sale_digest(v)));
+end;
+$$;
+
+-- A return on A1/R1 by the device, signed by p_member.
+create function tests.ret(p_client uuid, p_seq bigint, p_shift uuid, p_order uuid, p_lines jsonb, p_total bigint,
+                          p_refunds jsonb, p_member uuid, p_extra jsonb default '{}') returns jsonb language plpgsql as $$
+declare
+  v jsonb := jsonb_strip_nulls(jsonb_build_object(
+    'client_uuid', p_client, 'device_id', 'd0000000-0000-4000-8000-0000000000a1',
+    'store_id', 'a1000000-0000-0000-0000-000000000001', 'register_id', 'a1e00000-0000-0000-0000-000000000001',
+    'shift_id', p_shift, 'order_client_uuid', p_order, 'receipt_seq', p_seq, 'client_created_at', now(),
+    'lines', p_lines, 'refund_mode', 'original', 'refunds', p_refunds, 'expected_total', p_total)) || p_extra;
+begin
+  return v || tests.acting_fields(p_member, format('return|%s|%s|%s|%s|%s', p_client,
+    'a1e00000-0000-0000-0000-000000000001', p_member, p_total, private.return_digest(v)));
+end;
+$$;
+
+-- A blind count of a shift, signed by p_member.
+create function tests.close(p_close uuid, p_shift uuid, p_breakdown jsonb, p_member uuid, p_extra jsonb default '{}')
+returns jsonb language sql as $$
+  select jsonb_build_object('close_client_uuid', p_close, 'shift_id', p_shift, 'counted_breakdown', p_breakdown,
+                            'device_id', 'd0000000-0000-4000-8000-0000000000a1', 'client_closed_at', now(),
+                            'store_id', 'a1000000-0000-0000-0000-000000000001',
+                            'register_id', 'a1e00000-0000-0000-0000-000000000001')
+         || p_extra
+         || tests.acting_fields(p_member, format('close_shift|%s|%s|%s|%s|%s', p_close, 'a1e00000-0000-0000-0000-000000000001', p_member,
+              private.counted_cash(p_breakdown), private.breakdown_digest(p_breakdown)));
+$$;
+
+create function tests.cash(p_client uuid, p_shift uuid, p_kind text, p_amount bigint, p_member uuid,
+                           p_extra jsonb default '{}') returns jsonb language sql as $$
+  select jsonb_build_object('client_uuid', p_client, 'store_id', 'a1000000-0000-0000-0000-000000000001',
+                            'register_id', 'a1e00000-0000-0000-0000-000000000001', 'shift_id', p_shift,
+                            'kind', p_kind, 'amount', p_amount, 'reason', 'Test',
+                            'device_id', 'd0000000-0000-4000-8000-0000000000a1', 'client_created_at', now())
+         || p_extra
+         || tests.acting_fields(p_member, format('cash|%s|%s|%s|%s|%s|%s', p_client,
+              'a1e00000-0000-0000-0000-000000000001', p_member, p_kind, p_amount, 'Test'));
+$$;
+
+create function tests.event(p_client uuid, p_kind text, p_amount bigint, p_member uuid, p_extra jsonb default '{}')
+returns jsonb language sql as $$
+  select jsonb_build_object('client_uuid', p_client, 'kind', p_kind, 'amount', p_amount, 'client_at', now())
+         || p_extra
+         || tests.acting_fields(p_member, format('event|%s|%s|%s|%s|%s', p_client,
+              'a1e00000-0000-0000-0000-000000000001', p_member, p_kind, p_amount));
+$$;
+
+create function tests.events(p_events jsonb, p_shift uuid default null) returns jsonb language sql as $$
+  select jsonb_build_object('store_id', 'a1000000-0000-0000-0000-000000000001',
+                            'register_id', 'a1e00000-0000-0000-0000-000000000001',
+                            'device_id', 'd0000000-0000-4000-8000-0000000000a1', 'shift_id', p_shift, 'events', p_events);
+$$;
+
+-- An owner/manager approval signed on R1: "approve|<kind>|<subject>|<amount>".
+create function tests.approval(p_kind text, p_subject uuid, p_amount bigint, p_approver uuid) returns jsonb language sql as $$
+  select jsonb_build_object('approver_member_id', p_approver, 'key_id', tests.key_of(p_approver), 'amount', p_amount,
+                            'proof', tests.sign(format('approve|%s|%s|%s', p_kind, p_subject, p_amount)));
+$$;
+
+create function tests.set_perm(p_role text, p_key text, p_value text) returns void language plpgsql security definer as $$
+begin
+  execute format('update public.role_permissions set %I = %L where org_id = %L and role = %L', p_key, p_value,
+                 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', p_role);
+end;
+$$;
+
+create function tests.stock_of(p_variant uuid) returns bigint language sql security definer as $$
+  select on_hand from public.inventory_levels where variant_id = p_variant and store_id = 'a1000000-0000-0000-0000-000000000001';
+$$;
+
+create function tests.flag_kinds(p_key text, p_value uuid) returns text[] language sql security definer as $$
+  select coalesce(array_agg(f.kind::text order by f.kind), '{}') from public.sync_flags f where f.detail ->> p_key = p_value::text;
+$$;
+
+grant execute on all functions in schema tests to authenticated, anon;
+
+-- Keys for every member of org A (set_my_pin makes them; owners/managers also enroll on R1 via key_of).
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '482613', tests.test_secret(), tests.test_wrapped());
+select tests.login_as('11111111-1111-1111-1111-111111111111');
+select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '258046', tests.test_secret(), tests.test_wrapped());
+select tests.login_as('44444444-4444-4444-4444-444444444444');
+select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '135792', tests.test_secret(), tests.test_wrapped());
+select tests.logout();
+
+-- A second cashier in A1 (for drawer handovers), PIN 739104.
+insert into auth.users (id, email, aud, role, raw_user_meta_data) values
+  ('77777777-7777-7777-7777-777777777777', 'cashier2-a@test.local', 'authenticated', 'authenticated', '{"full_name":"Cashier A2"}');
+insert into public.org_members (id, org_id, user_id, role) values
+  ('a0000000-0000-0000-0000-0000000000a7', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '77777777-7777-7777-7777-777777777777', 'cashier');
+insert into public.member_stores (member_id, store_id, org_id) values
+  ('a0000000-0000-0000-0000-0000000000a7', 'a1000000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+select tests.login_as('77777777-7777-7777-7777-777777777777');
+select public.set_my_pin('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '739104', tests.test_secret(), tests.test_wrapped());
+select tests.logout();

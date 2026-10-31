@@ -205,15 +205,20 @@ function DeviceReset() {
 export function OpenShiftCard({
   registerName,
   storeName,
+  defaultCash = null,
   onOpen,
+  children,
 }: {
   registerName: string;
   storeName: string;
+  /** The count of the drawer just closed (a handover usually starts with it). */
+  defaultCash?: number | null;
   onOpen: (openingCash: number) => Promise<void>;
+  children?: React.ReactNode;
 }) {
   const t = useTranslations("pos.shift");
   const tCommon = useTranslations("common");
-  const [cash, setCash] = useState("");
+  const [cash, setCash] = useState(defaultCash != null ? (defaultCash / 100).toFixed(2) : "");
   const [error, setError] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -268,6 +273,7 @@ export function OpenShiftCard({
               <Link href="/sell/setup">{t("changeRegister")}</Link>
             </Button>
           </form>
+          {children}
         </CardContent>
       </Card>
     </div>

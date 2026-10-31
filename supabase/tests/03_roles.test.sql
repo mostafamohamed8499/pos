@@ -100,10 +100,10 @@ select throws_ok($$ insert into public.inventory_movements (org_id, store_id, va
           'a5000000-0000-0000-0000-000000000001', 5000, 'purchase', '44444444-4444-4444-4444-444444444444') $$,
   '42501', null, 'manager cannot move stock in another branch');
 
-select lives_ok($$ insert into public.returns (org_id, store_id, order_id, client_uuid, created_by)
+select throws_ok($$ insert into public.returns (org_id, store_id, order_id, client_uuid, created_by)
   values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
           'a0d00000-0000-0000-0000-000000000001', gen_random_uuid(), '44444444-4444-4444-4444-444444444444') $$,
-  'manager can create returns in their branch');
+  '42501', null, 'even a manager cannot insert returns directly (complete_return only)');
 
 select throws_ok($$ insert into public.org_members (org_id, user_id, role)
   values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '66666666-6666-6666-6666-666666666666', 'cashier') $$,

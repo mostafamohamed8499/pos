@@ -33,26 +33,35 @@ export async function pullAll(db: PosDb, transport: Pick<Transport, "pull">, reg
 export async function applyPage(db: PosDb, a: PullAnswer) {
   await db.transaction(
     "rw",
-    [db.config, db.counter, db.categories, db.products, db.variants, db.stock, db.customers, db.members, db.tillKeys, db.held, db.outbox],
+    [db.config, db.counter, db.categories, db.products, db.variants, db.stock, db.customers, db.members, db.tillKeys, db.held, db.outbox, db.returned],
     async () => {
       const current = await db.config.get("register");
       // A shift opened on this till and not synced yet stays until its open_shift lands.
       const shift: RegisterConfig["shift"] = current?.shift?.pending
         ? current.shift
         : a.shift
-          ? { id: a.shift.id, openedAt: a.shift.opened_at, openedByName: a.shift.opened_by_name, pending: false }
+          ? {
+              id: a.shift.id,
+              openedAt: a.shift.opened_at,
+              openedByName: a.shift.opened_by_name,
+              pending: false,
+              cashierMemberId: a.shift.cashier_member_id,
+              openingCash: a.shift.opening_cash,
+            }
           : null;
       await db.config.put({
         key: "register",
         org: {
           id: a.org.id,
           name: a.org.name,
-          maxCashierDiscountBp: a.org.max_cashier_discount_bp,
           pricesIncludeTax: a.org.prices_include_tax,
           syncAlertHours: a.org.sync_alert_hours,
           maxOfflineApprovalBp: a.org.max_offline_approval_bp,
           maxOfflineApprovalAmount: a.org.max_offline_approval_amount,
+          shiftVarianceThreshold: a.org.shift_variance_threshold,
+          returnWindowDays: a.org.return_window_days,
         },
+        permissions: a.permissions,
         store: {
           id: a.store.id,
           name: a.store.name,
@@ -72,6 +81,20 @@ export async function applyPage(db: PosDb, a: PullAnswer) {
       // Never reuse a number the server already has for this register (e.g. after a takeover).
       const counter = await db.counter.get("seq");
       if (!counter || counter.nextSeq <= a.last_seq) await db.counter.put({ key: "seq", nextSeq: a.last_seq + 1 });
+      const returnCounter = await db.counter.get("returnSeq");
+      if (!returnCounter || returnCounter.nextSeq <= a.last_return_seq) {
+        await db.counter.put({ key: "returnSeq", nextSeq: a.last_return_seq + 1 });
+      }
+      await db.returned.bulkPut(
+        a.returned.map((r) => ({
+          id: r.id,
+          returnClientUuid: r.return_client_uuid,
+          orderClientUuid: r.order_client_uuid,
+          line: r.line,
+          quantity: r.quantity,
+          amount: r.amount,
+        })),
+      );
 
       await db.categories.bulkPut(
         a.categories.map((c) => ({

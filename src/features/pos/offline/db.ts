@@ -4,6 +4,9 @@ import Dexie, { type Table } from "dexie";
 import type { SellBy } from "@/lib/quantity";
 import type { Cart } from "../cart/cart-reducer";
 import type { TenderLine } from "../payments";
+import type { CashBreakdown } from "@/lib/shift-math";
+import type { RolePermissions } from "@/lib/permissions";
+import type { RefundMethod } from "@/lib/refund";
 
 // The till's own database, one per register (`pos-{registerId}`). Everything the sell screen
 // needs to work a full day without internet lives here: the catalog and settings (pulled from
@@ -29,13 +32,18 @@ export type RegisterConfig = {
   org: {
     id: string;
     name: string;
-    maxCashierDiscountBp: number;
     pricesIncludeTax: boolean;
     syncAlertHours: number;
     /** Approvals signed on the till (offline) stop here; above, the server checks the PIN online. */
     maxOfflineApprovalBp: number;
     maxOfflineApprovalAmount: number;
+    /** |counted − expected| above this needs an owner/manager approval to close a drawer. */
+    shiftVarianceThreshold: number;
+    /** Returns older than this (and without a receipt) need return_no_receipt. */
+    returnWindowDays: number;
   };
+  /** The permission matrix (owner, manager, cashier). The server enforces it; the till follows it. */
+  permissions: RolePermissions[];
   store: {
     id: string;
     name: string;
@@ -49,11 +57,20 @@ export type RegisterConfig = {
   };
   register: { id: string; name: string; code: string; isActive: boolean };
   /** The open shift: from the server, or opened on this device and not synced yet (`pending`). */
-  shift: { id: string; openedAt: string; openedByName: string | null; pending: boolean } | null;
+  shift: {
+    id: string;
+    openedAt: string;
+    openedByName: string | null;
+    pending: boolean;
+    /** Who owns the drawer (one shift = one cashier's drawer); null for a shift from before Phase 5. */
+    cashierMemberId: string | null;
+    openingCash: number;
+  } | null;
   updatedAt: string;
 };
 
-export type CounterRow = { key: "seq"; nextSeq: number };
+/** "seq": sale receipt numbers; "returnSeq": return receipt numbers (…-R000001). */
+export type CounterRow = { key: "seq" | "returnSeq"; nextSeq: number };
 
 export type CategoryRow = { id: string; parentId: string | null; nameAr: string; nameEn: string | null; sortOrder: number; isActive: boolean };
 
@@ -127,7 +144,20 @@ export type HeldRow = {
 
 export type CartRow = { memberId: string; cart: Cart };
 
-export type OutboxKind = "sale" | "open_shift" | "customer" | "held_save" | "held_update";
+export type OutboxKind =
+  | "sale"
+  | "open_shift"
+  | "customer"
+  | "held_save"
+  | "held_update"
+  | "close_shift"
+  | "cash_movement"
+  | "return"
+  | "exchange"
+  | "pos_events";
+
+/** Kinds the server keeps when it refuses them (sync_failures): never dropped, retried by managers. */
+export const REPORTED_KINDS: OutboxKind[] = ["sale", "close_shift", "cash_movement", "return", "exchange", "pos_events"];
 
 export type OutboxStatus = "pending" | "syncing" | "done" | "failed";
 
@@ -172,12 +202,105 @@ export type SaleRow = {
   serverReceiptNumber?: string | null;
   /** Not stored: queueSale found this cart already sold (a second tap, or a remount mid-sale). */
   alreadySold?: boolean;
+  /** The shift it was sold on (sales from before Phase 5 have none: matched by time). */
+  shiftId?: string;
+};
+
+export type ReturnLineRow = {
+  /** Its line number in the sale (1-based), or null for a return without a receipt. */
+  line: number | null;
+  variantId: string;
+  name: string;
+  sellBy: SellBy;
+  quantity: number;
+  /** No-receipt returns: the price it was refunded at (per piece or per kg). */
+  unitPrice: number | null;
+  amount: number;
+  tax: number;
+  disposition: "restock" | "damaged";
+};
+
+/** A return (or the return half of an exchange) made on this till. */
+export type ReturnRow = {
+  clientUuid: string;
+  receiptNumber: string;
+  receiptSeq: number;
+  createdAt: string;
+  shiftId: string;
+  orderClientUuid: string | null;
+  originalReceiptNumber: string | null;
+  memberId: string;
+  memberName: string | null;
+  approverName: string | null;
+  lines: ReturnLineRow[];
+  refunds: Array<{ method: RefundMethod | "exchange"; amount: number }>;
+  total: number;
+  kind: "return" | "exchange";
+  exchangeSaleUuid: string | null;
+  syncStatus: OutboxStatus;
+  serverReceiptNumber?: string | null;
+};
+
+/** What the server returned against this register's recent sales (pulled), for return limits. */
+export type ReturnedRow = {
+  id: string;
+  returnClientUuid: string;
+  orderClientUuid: string;
+  line: number;
+  quantity: number;
+  amount: number;
+};
+
+export type CashMovementRow = {
+  clientUuid: string;
+  shiftId: string;
+  kind: "pay_in" | "pay_out" | "expense";
+  amount: number;
+  reason: string;
+  memberId: string;
+  createdAt: string;
+  hasPhoto: boolean;
+  syncStatus: OutboxStatus;
+  /** Server id once synced (the photo is linked to it). */
+  serverId?: string | null;
+};
+
+/** A receipt photo waiting to be uploaded once its movement has synced. */
+export type AttachmentRow = { clientUuid: string; blob: Blob; uploaded: boolean };
+
+export type EventRow = {
+  clientUuid: string;
+  shiftId: string | null;
+  kind: "void_line" | "void_cart" | "no_sale" | "reprint" | "price_override";
+  amount: number;
+  memberId: string;
+  createdAt: string;
+};
+
+/** A drawer closed on this till: what its Z-report prints (again). */
+export type ClosedShiftRow = {
+  id: string;
+  closeUuid: string;
+  openedAt: string;
+  closedAt: string;
+  cashierMemberId: string | null;
+  cashierName: string | null;
+  closedByName: string | null;
+  openingCash: number;
+  breakdown: CashBreakdown;
+  counted: number;
+  /** The till's own computation; the server's comes back at sync (`server`). */
+  expected: number;
+  terminalTotals: Record<string, number> | null;
+  approvedByName: string | null;
+  pendingApproval: boolean;
+  server?: { expected: number; variance: number; status: string } | null;
 };
 
 export class PosDb extends Dexie {
   meta!: Table<MetaRow, MetaKey>;
   config!: Table<RegisterConfig, "register">;
-  counter!: Table<CounterRow, "seq">;
+  counter!: Table<CounterRow, CounterRow["key"]>;
   categories!: Table<CategoryRow, string>;
   products!: Table<ProductRow, string>;
   variants!: Table<VariantRow, string>;
@@ -191,6 +314,12 @@ export class PosDb extends Dexie {
   carts!: Table<CartRow, string>;
   outbox!: Table<OutboxRow, number>;
   sales!: Table<SaleRow, string>;
+  returns!: Table<ReturnRow, string>;
+  returned!: Table<ReturnedRow, string>;
+  cashMovements!: Table<CashMovementRow, string>;
+  attachments!: Table<AttachmentRow, string>;
+  events!: Table<EventRow, string>;
+  closedShifts!: Table<ClosedShiftRow, string>;
 
   constructor(name: string) {
     super(name);
@@ -212,6 +341,14 @@ export class PosDb extends Dexie {
       sales: "clientUuid, createdAt, syncStatus",
     });
     this.version(2).stores({ tillKeys: "memberId" });
+    this.version(3).stores({
+      returns: "clientUuid, createdAt, shiftId, orderClientUuid, syncStatus",
+      returned: "id, orderClientUuid",
+      cashMovements: "clientUuid, shiftId",
+      attachments: "clientUuid",
+      events: "clientUuid, shiftId",
+      closedShifts: "id, closedAt",
+    });
   }
 }
 

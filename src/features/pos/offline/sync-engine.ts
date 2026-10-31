@@ -1,5 +1,5 @@
 import type { HeldRow, OutboxRow, PosDb } from "./db";
-import { setMeta } from "./db";
+import { REPORTED_KINDS, setMeta } from "./db";
 import { pullAll } from "./pull";
 import type { Outcome, Transport } from "./transport";
 
@@ -145,6 +145,7 @@ export class SyncEngine {
     }
     if (pushed === "auth") return this.set({ authExpired: true });
     await this.retryFailed();
+    await this.uploadPhotos();
     if (this.pushOnly) return this.set({ online: true, authExpired: false, lastSyncAt: new Date(this.clock.now()).toISOString() });
     const pulled = await pullAll(this.db, this.transport, this.ctx.registerId);
     if (!pulled.ok) {
@@ -154,7 +155,9 @@ export class SyncEngine {
     // The pull may have brought the shift that was already open on the server.
     const config = await this.db.config.get("register");
     if (config?.shift && !config.shift.pending) {
-      await this.db.transaction("rw", [this.db.outbox, this.db.sales], () => this.rescueRefusedShifts(config.shift!.id));
+      await this.db.transaction("rw", [this.db.outbox, this.db.sales, this.db.returns, this.db.cashMovements], () =>
+        this.rescueRefusedShifts(config.shift!.id),
+      );
     }
     await this.heartbeat();
     await this.prune();
@@ -178,7 +181,7 @@ export class SyncEngine {
   private async retryFailed() {
     // A sale a manager has since fixed on the server (retry_sync_failure) comes back as replayed.
     const due = (await this.db.outbox.where("status").equals("failed").toArray()).filter(
-      (r) => r.nextAttemptAt <= this.clock.now() && r.kind === "sale",
+      (r) => r.nextAttemptAt <= this.clock.now() && REPORTED_KINDS.includes(r.kind),
     );
     for (const row of due) {
       if (this.stopped || (await this.send(row)) !== "next") return;
@@ -214,7 +217,7 @@ export class SyncEngine {
     const keep =
       res.kind === "network" ||
       (res.kind === "transient" && serverErrors < MAX_TRANSIENT_ATTEMPTS) ||
-      (coded && row.kind !== "sale");
+      (coded && !REPORTED_KINDS.includes(row.kind));
     if (keep) {
       const attempts = row.attempts + 1;
       await this.db.outbox.update(row.seq!, {
@@ -226,22 +229,23 @@ export class SyncEngine {
       });
       return "stop";
     }
-    if (row.kind !== "sale") {
+    if (!REPORTED_KINDS.includes(row.kind)) {
       await this.applyRejected(row, res.hint, res.detail);
       return "next";
     }
-    // Refused for good: park it as failed, tell the server (sales), and go on with the next row.
-    await this.db.transaction("rw", [this.db.outbox, this.db.sales], async () => {
+    // Refused for good (a sale, return, close, cash movement or drawer event): park it as failed,
+    // tell the server, and go on with the next row. It is never dropped.
+    await this.db.transaction("rw", [this.db.outbox, this.db.sales, this.db.returns, this.db.cashMovements], async () => {
       await this.db.outbox.update(row.seq!, {
         status: "failed",
         attempts: row.attempts + 1,
         nextAttemptAt: now + FAILED_RETRY_MS,
         lastError: { hint: res.hint, detail: res.detail, at: new Date(now).toISOString() },
       });
-      if (row.kind === "sale") await this.db.sales.update(row.ref, { syncStatus: "failed" });
+      await this.setStatus(row, "failed");
     });
     // The server keeps a copy managers can retry or close; then this till no longer holds sign-out for it.
-    const reported = await this.transport.reportFailure(row.payload, res.hint, res.detail);
+    const reported = await this.transport.reportFailure(row.payload, res.hint, res.detail, row.kind);
     if (reported.ok) await this.db.outbox.update(row.seq!, { reported: true });
     return "next";
   }
@@ -255,6 +259,16 @@ export class SyncEngine {
         return this.transport.openShift(p as { registerId: string; openingCash: number; clientUuid: string; shiftId: string });
       case "customer":
         return this.transport.addCustomer(p as { id: string; orgId: string; name: string; phone: string | null });
+      case "close_shift":
+        return this.transport.closeShift(p);
+      case "cash_movement":
+        return this.transport.recordCashMovement(p);
+      case "return":
+        return this.transport.completeReturn(p);
+      case "exchange":
+        return this.transport.completeExchange(p);
+      case "pos_events":
+        return this.transport.recordPosEvents(p);
       case "held_save":
       case "held_update": {
         const res =
@@ -270,12 +284,28 @@ export class SyncEngine {
 
   private async applyDone(row: OutboxRow, data: unknown) {
     const db = this.db;
-    await db.transaction("rw", [db.outbox, db.sales, db.held, db.config, db.customers], async () => {
+    await db.transaction("rw", [db.outbox, db.sales, db.held, db.config, db.customers, db.returns, db.cashMovements, db.closedShifts], async () => {
       await db.outbox.update(row.seq!, { status: "done", result: (data ?? null) as Record<string, unknown> | null, lastError: null });
       if (row.kind === "sale") {
         // `dismissed`: a manager closed this refused sale by hand on the server.
         const r = data as { receipt_number: string | null; dismissed?: boolean };
         await db.sales.update(row.ref, { syncStatus: "done", serverReceiptNumber: r.receipt_number });
+      } else if (row.kind === "return") {
+        const r = data as { receipt_number: string | null };
+        await db.returns.update(row.ref, { syncStatus: "done", serverReceiptNumber: r.receipt_number });
+      } else if (row.kind === "exchange") {
+        const r = data as { sale?: { receipt_number: string | null }; return?: { receipt_number: string | null } };
+        await db.returns.update(row.ref, { syncStatus: "done", serverReceiptNumber: r.return?.receipt_number ?? null });
+        const saleUuid = (row.payload.sale as { client_uuid: string }).client_uuid;
+        await db.sales.update(saleUuid, { syncStatus: "done", serverReceiptNumber: r.sale?.receipt_number ?? null });
+      } else if (row.kind === "cash_movement") {
+        await db.cashMovements.update(row.ref, { syncStatus: "done", serverId: (data as { id: string }).id });
+      } else if (row.kind === "close_shift") {
+        const r = data as { shift_id: string; expected_cash: number; variance: number; variance_status: string };
+        await db.closedShifts.update(r.shift_id, {
+          server: { expected: r.expected_cash, variance: r.variance, status: r.variance_status },
+          pendingApproval: r.variance_status === "pending",
+        });
       } else if (row.kind === "held_save" || row.kind === "held_update") {
         const version = (data as { version?: number }).version;
         const held = await db.held.get(row.ref);
@@ -309,7 +339,7 @@ export class SyncEngine {
     const db = this.db;
     // A refused held change: the server's copy replaces ours (fetched before the transaction).
     const server = row.kind === "held_save" || row.kind === "held_update" ? await this.transport.heldOrder(row.ref) : null;
-    await db.transaction("rw", [db.outbox, db.sales, db.customers, db.held, db.config], async () => {
+    await db.transaction("rw", [db.outbox, db.sales, db.customers, db.held, db.config, db.returns, db.cashMovements], async () => {
       await db.outbox.update(row.seq!, {
         status: "done",
         result: { rejected: hint },
@@ -346,20 +376,58 @@ export class SyncEngine {
     for (const r of refused) await this.rewritePending("shift_id", r.ref, shiftId, true);
   }
 
-  /** Points queued, never-sent sales at the server's id (shift_id is not in the request hash). */
+  /** The local copy of a reported row follows its outbox status. */
+  private async setStatus(row: OutboxRow, status: "pending" | "failed") {
+    if (row.kind === "sale") await this.db.sales.update(row.ref, { syncStatus: status });
+    else if (row.kind === "return" || row.kind === "exchange") await this.db.returns.update(row.ref, { syncStatus: status });
+    else if (row.kind === "cash_movement") await this.db.cashMovements.update(row.ref, { syncStatus: status });
+    if (row.kind === "exchange") {
+      await this.db.sales.update((row.payload.sale as { client_uuid: string }).client_uuid, { syncStatus: status });
+    }
+  }
+
+  /**
+   * Points queued, never-sent rows at the server's id (shift_id is in no request hash or signature).
+   * Sales, returns, closes, cash movements and events carry a shift; an exchange carries two parts.
+   */
   private async rewritePending(field: "shift_id" | "customer_id", from: string, to: string | null, includeFailed = false) {
     const rows = await this.db.outbox.where("status").anyOf(includeFailed ? ["pending", "failed"] : ["pending"]).toArray();
+    const fix = (p: Record<string, unknown>) => (p[field] === from ? { ...p, [field]: to } : p);
     for (const r of rows) {
-      if (r.kind === "sale" && r.payload[field] === from) {
-        // A failed sale moved onto a real shift is sent again right away.
-        await this.db.outbox.update(r.seq!, { payload: { ...r.payload, [field]: to }, status: "pending", nextAttemptAt: 0 });
-        if (r.status === "failed") await this.db.sales.update(r.ref, { syncStatus: "pending" });
+      let payload: Record<string, unknown> | null = null;
+      if (r.kind === "exchange") {
+        const sale = fix(r.payload.sale as Record<string, unknown>);
+        const ret = field === "shift_id" ? fix(r.payload.return as Record<string, unknown>) : (r.payload.return as Record<string, unknown>);
+        if (sale !== r.payload.sale || ret !== r.payload.return) payload = { ...r.payload, sale, return: ret };
+      } else if (REPORTED_KINDS.includes(r.kind) && r.payload[field] === from && (field === "shift_id" || r.kind === "sale")) {
+        payload = fix(r.payload);
       }
+      if (!payload) continue;
+      // A failed row moved onto a real shift is sent again right away.
+      await this.db.outbox.update(r.seq!, { payload, status: "pending", nextAttemptAt: 0 });
+      if (r.status === "failed") await this.setStatus(r, "pending");
     }
     if (field === "customer_id") {
       await this.db.sales.toCollection().modify((s) => {
         if (s.cart.customer?.id === from) s.cart = { ...s.cart, customer: to ? { ...s.cart.customer, id: to } : null };
       });
+    }
+  }
+
+  /** Receipt photos of synced cash movements: uploaded, then linked; a failure waits for the next cycle. */
+  private async uploadPhotos() {
+    const todo = await this.db.attachments.toArray();
+    if (!todo.length) return;
+    const config = await this.db.config.get("register");
+    if (!config) return;
+    for (const a of todo) {
+      if (this.stopped) return;
+      const movement = await this.db.cashMovements.get(a.clientUuid);
+      if (!movement?.serverId) continue;
+      const res = await this.transport.attachCashPhoto({ orgId: config.org.id, storeId: config.store.id, movementId: movement.serverId, blob: a.blob });
+      // Refused for good (already linked, not allowed): nothing more to do with it either way.
+      if (res.ok || res.kind === "permanent") await this.db.attachments.delete(a.clientUuid);
+      else return;
     }
   }
 
@@ -371,6 +439,10 @@ export class SyncEngine {
     await this.db.outbox.where("status").equals("done").filter((r) => r.createdAt < week).delete();
     await this.db.sales.where("syncStatus").equals("done").filter((s) => s.createdAt < month).delete();
     await this.db.held.where("status").anyOf("sold", "discarded").filter((h) => h.parkedAt < month).delete();
+    await this.db.returns.where("syncStatus").equals("done").filter((r) => r.createdAt < month).delete();
+    await this.db.cashMovements.filter((m) => m.syncStatus === "done" && m.createdAt < month).delete();
+    await this.db.events.filter((e) => e.createdAt < month).delete();
+    await this.db.closedShifts.filter((c) => c.closedAt < month).delete();
   }
 
   private async heartbeat() {

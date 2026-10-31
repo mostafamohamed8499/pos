@@ -5,6 +5,7 @@ import type { Locale } from "@/i18n/config";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { formatEgp } from "@/lib/money";
 import { formatQuantity } from "@/lib/quantity";
+import { ReceiptBarcode } from "./barcode";
 import type { ReceiptData } from "./receipt-data";
 
 /** Amount without the currency sign, for receipt columns. */
@@ -114,6 +115,8 @@ export function ReceiptView({ data }: { data: ReceiptData }) {
       )}
       <hr className="my-1.5 border-dashed border-black" />
       <div className="text-center whitespace-pre-line">{data.footer || t("thanks")}</div>
+      {/* Scanned back at the till for a return. */}
+      <ReceiptBarcode value={data.receiptNumber} />
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Locale } from "@/i18n/config";
-import { formatEgp } from "@/lib/money";
+import { formatEgp, parseEgp } from "@/lib/money";
 import { normalizeNumberInput } from "@/lib/numbers";
 import type { Discount } from "@/lib/pricing";
 import { formatQuantity } from "@/lib/quantity";
@@ -17,15 +17,19 @@ import { discountToInput, parseDiscountInput, unitPriceLabel, variantLabel } fro
 import { DiscountFields } from "./discount-fields";
 import { WeightInput } from "./weight-dialog";
 
-export type LineEdit = { quantity?: number; discount: Discount | null };
+/** price: a new unit price (or per kg) when the member may override it; null = back to the catalog price. */
+export type LineEdit = { quantity?: number; discount: Discount | null; price?: number | null };
 
 export function LineEditorDialog({
   line,
+  canOverride = false,
   onClose,
   onSave,
   onRemove,
 }: {
   line: CartLine | null;
+  /** The member may change the price (allowed, or with an approval). */
+  canOverride?: boolean;
   onClose: () => void;
   onSave: (key: string, edit: LineEdit) => void;
   onRemove: (key: string) => void;
@@ -33,7 +37,7 @@ export function LineEditorDialog({
   return (
     <Dialog open={!!line} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md">
-        {line && <LineEditor key={line.key} line={line} onClose={onClose} onSave={onSave} onRemove={onRemove} />}
+        {line && <LineEditor key={line.key} line={line} canOverride={canOverride} onClose={onClose} onSave={onSave} onRemove={onRemove} />}
       </DialogContent>
     </Dialog>
   );
@@ -41,11 +45,13 @@ export function LineEditorDialog({
 
 function LineEditor({
   line,
+  canOverride,
   onClose,
   onSave,
   onRemove,
 }: {
   line: CartLine;
+  canOverride: boolean;
   onClose: () => void;
   onSave: (key: string, edit: LineEdit) => void;
   onRemove: (key: string) => void;
@@ -57,19 +63,23 @@ function LineEditor({
   const [kind, setKind] = useState<Discount["kind"]>(line.discount?.kind ?? "percent");
   const [discountText, setDiscountText] = useState(discountToInput(line.discount));
 
+  const [priceText, setPriceText] = useState(line.priceOverride != null ? (line.priceOverride / 100).toFixed(2) : "");
+  const price = priceText.trim() === "" ? null : parseEgp(priceText);
+  const priceInvalid = priceText.trim() !== "" && price === null;
   const discount = discountText.trim() === "" ? null : parseDiscountInput(kind, discountText);
   const discountInvalid = discountText.trim() !== "" && discount === null;
   const parsedPieces = /^\d+$/.test(normalizeNumberInput(pieces)) ? Number(normalizeNumberInput(pieces)) : null;
   const piecesInvalid = parsedPieces === null || parsedPieces < 1 || parsedPieces > 100_000;
 
   function save(grams?: number) {
-    if (discountInvalid) return;
+    if (discountInvalid || priceInvalid) return;
     if (line.scale) return onSave(line.key, { discount });
+    const priceEdit = canOverride ? { price } : {};
     if (v.sellBy === "unit") {
       if (piecesInvalid) return;
-      return onSave(line.key, { quantity: parsedPieces!, discount });
+      return onSave(line.key, { quantity: parsedPieces!, discount, ...priceEdit });
     }
-    onSave(line.key, { quantity: grams ?? line.quantity, discount });
+    onSave(line.key, { quantity: grams ?? line.quantity, discount, ...priceEdit });
   }
 
   return (
@@ -120,6 +130,21 @@ function LineEditor({
         </div>
       ) : (
         <WeightInput variant={v} initialGrams={line.quantity} onSubmit={(g) => save(g)} autoFocus={false} />
+      )}
+
+      {canOverride && !line.scale && (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="line-price">{v.sellBy === "weight" ? t("overridePricePerKg") : t("overridePrice")}</Label>
+          <Input
+            id="line-price"
+            inputMode="decimal"
+            dir="ltr"
+            placeholder={(v.unitPrice / 100).toFixed(2)}
+            value={priceText}
+            onChange={(e) => setPriceText(e.target.value)}
+            aria-invalid={priceInvalid}
+          />
+        </div>
       )}
 
       <div className="flex flex-col gap-1.5">

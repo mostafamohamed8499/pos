@@ -101,6 +101,7 @@ type DigestLine = {
   tax_rate_bp?: number | null;
   discount?: { kind: string; value: number } | null;
   scale_barcode?: string | null;
+  price_override?: number | null;
 };
 type DigestPayment = { method: string; amount: number; tendered?: number | null };
 
@@ -116,17 +117,52 @@ export function saleDigest(p: {
 }): string {
   const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
   const lines = p.lines
-    .map((l) => [l.variant_id, l.quantity, l.unit_price, s(l.tax_rate_bp), s(l.discount?.kind), s(l.discount?.value), s(l.scale_barcode)].join(":"))
+    .map((l) => {
+      const parts = [l.variant_id, l.quantity, l.unit_price, s(l.tax_rate_bp), s(l.discount?.kind), s(l.discount?.value), s(l.scale_barcode)];
+      // Only a line with an override signs it (concat_ws skips the null on the server).
+      if (l.price_override !== null && l.price_override !== undefined) parts.push(l.price_override);
+      return parts.join(":");
+    })
     .join(";");
   const discount = `${s(p.order_discount?.kind)}:${s(p.order_discount?.value)}`;
   const payments = (p.payments ?? []).map((x) => [x.method, x.amount, s(x.tendered)].join(":")).join(";");
   return [lines, discount, payments, s(p.client_created_at)].join("|");
 }
 
+type ReturnDigestLine = { order_item_id?: string | null; line?: number | null; variant_id?: string | null; quantity: number; disposition?: string | null; unit_price?: number | null };
+
+/** What a return signature covers (same string as private.return_digest). */
+export function returnDigest(p: {
+  order_client_uuid?: string | null;
+  lines: ReturnDigestLine[];
+  refund_mode?: string | null;
+  refunds?: Array<{ method: string; amount: number }>;
+  client_created_at?: string | null;
+}): string {
+  const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+  const lines = p.lines
+    .map((l) => [s(l.order_item_id ?? l.line ?? l.variant_id), l.quantity, l.disposition ?? "restock", s(l.unit_price)].join(":"))
+    .join(";");
+  const refunds = (p.refunds ?? []).map((r) => `${r.method}:${r.amount}`).join(";");
+  return [s(p.order_client_uuid), lines, p.refund_mode ?? "original", refunds, s(p.client_created_at)].join("|");
+}
+
 export const proofMessage = {
   sale: (clientUuid: string, registerId: string, memberId: string, expectedTotal: number, digest: string) =>
     `sale|${clientUuid}|${registerId}|${memberId}|${expectedTotal}|${digest}`,
   approve: (clientUuid: string, amount: number) => `approve|${clientUuid}|${amount}`,
+  /** Any Phase 5 approval: the kind is the permission key (or "variance"). */
+  approveKind: (kind: string, subject: string, amount: number) => `approve|${kind}|${subject}|${amount}`,
+  ret: (clientUuid: string, registerId: string, memberId: string, expectedTotal: number, digest: string) =>
+    `return|${clientUuid}|${registerId}|${memberId}|${expectedTotal}|${digest}`,
+  openShift: (shiftId: string, registerId: string, memberId: string, openingCash: number) =>
+    `open_shift|${shiftId}|${registerId}|${memberId}|${openingCash}`,
+  closeShift: (closeUuid: string, registerId: string, memberId: string, counted: number, digest: string) =>
+    `close_shift|${closeUuid}|${registerId}|${memberId}|${counted}|${digest}`,
+  cash: (clientUuid: string, registerId: string, memberId: string, kind: string, amount: number, reason: string) =>
+    `cash|${clientUuid}|${registerId}|${memberId}|${kind}|${amount}|${reason}`,
+  event: (clientUuid: string, registerId: string, memberId: string, kind: string, amount: number) =>
+    `event|${clientUuid}|${registerId}|${memberId}|${kind}|${amount}`,
   hold: (cartUuid: string, memberId: string, baseVersion: number) => `hold|${cartUuid}|${memberId}|${baseVersion}`,
   update: (action: "resume" | "discard", cartUuid: string, memberId: string) => `${action}|${cartUuid}|${memberId}`,
   takeover: (action: "resume" | "discard", cartUuid: string, newMemberId: string) => `takeover|${action}|${cartUuid}|${newMemberId}`,
