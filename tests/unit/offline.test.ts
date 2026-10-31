@@ -7,7 +7,17 @@ import { findCode, searchVariants } from "@/features/pos/offline/catalog";
 import { PosDb, setMeta, type RegisterConfig } from "@/features/pos/offline/db";
 import { forgetKeys, verifyPin } from "@/features/pos/offline/identity";
 import { createMemberKey, importSigningKey, lockAfterFailure, proofMessage, saleDigest, sign } from "@/features/pos/offline/keys";
-import { queueCustomer, queueHold, queueOpenShift, queueSale, receiptNumber } from "@/features/pos/offline/outbox";
+import {
+  queueCloseShift,
+  queueCustomer,
+  queueExchange,
+  queueHold,
+  queueOpenShift,
+  queueReturn,
+  queueSale,
+  receiptNumber,
+  type ReturnDraft,
+} from "@/features/pos/offline/outbox";
 import { applyPage } from "@/features/pos/offline/pull";
 import { backoffMs, FAILED_RETRY_MS, SyncEngine } from "@/features/pos/offline/sync-engine";
 import { classify, type Outcome, type PullAnswer, type Transport } from "@/features/pos/offline/transport";
@@ -76,7 +86,32 @@ function fakeTransport() {
     claim: vi.fn(async () => ok({ ok: true, last_seq: 122 })),
     heldOrder: vi.fn(async (): Promise<Outcome<PullAnswer["held"][number] | null>> => ok(null)),
     refreshSession: vi.fn(async () => false),
+    /** Every RPC in the order it was called (sale, return, close…). */
+    calls: [] as string[],
+    returnAnswers: [] as Array<Outcome<unknown>>,
+    completeReturn: vi.fn(async (p: Record<string, unknown>) => {
+      t.calls.push("return");
+      sent.push(p);
+      return (t.returnAnswers.shift() ?? ok({ return_id: "r", receipt_number: "MAADI-R1-R" + String(p.receipt_seq).padStart(6, "0"), replayed: false })) as Outcome<never>;
+    }),
+    completeExchange: vi.fn(async (p: Record<string, unknown>) => {
+      t.calls.push("exchange");
+      sent.push(p);
+      return ok({ sale: { receipt_number: "S" }, return: { receipt_number: "R" } });
+    }),
+    closeShift: vi.fn(async (p: Record<string, unknown>) => {
+      t.calls.push("close");
+      return ok({ shift_id: p.shift_id, replayed: false, counted_cash: 0, expected_cash: 0, variance: 0, variance_status: "ok" });
+    }),
+    recordCashMovement: vi.fn(async () => ok({ id: "cm", replayed: false })),
+    recordPosEvents: vi.fn(async () => ok({ recorded: 1 })),
+    attachCashPhoto: vi.fn(async () => ok(null)),
   };
+  const completeOrder = t.completeOrder;
+  t.completeOrder = vi.fn(async (p: Record<string, unknown>) => {
+    t.calls.push("sale");
+    return completeOrder(p);
+  });
   return t as typeof t & Transport;
 }
 
@@ -439,5 +474,82 @@ describe("sync engine", () => {
     expect((await db.counter.get("seq"))!.nextSeq).toBe(200);
     await applyPage(db, pullAnswer({ last_seq: 300 }));
     expect((await db.counter.get("seq"))!.nextSeq).toBe(301);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 5: returns, exchanges and closes go through the same ordered outbox
+// ---------------------------------------------------------------------------
+function returnOf(saleUuid: string, line: number, qty: number, amount: number): ReturnDraft {
+  return {
+    clientUuid: crypto.randomUUID(),
+    orderClientUuid: saleUuid,
+    originalReceiptNumber: null,
+    lines: [{ line, variantId: "v1", name: "Pepsi", sellBy: "unit", quantity: qty, unitPrice: null, amount, tax: 0, disposition: "restock" }],
+    total: amount,
+    refundMode: "cash",
+    refunds: [{ method: "cash", amount }],
+    approvals: {},
+    reason: null,
+  };
+}
+
+describe("returns and closes in the outbox", () => {
+  const ctx = { registerId: REGISTER, deviceId: "device-1", appVersion: "test" };
+  const clock = { now: () => Date.now() };
+  it("sends an offline sale before its return, which names the line by its number", async () => {
+    const t = fakeTransport();
+    const sale = await sell(await cartWith([{ id: "v1", qty: 2 }]));
+    const ret = await queueReturn(db, { draft: returnOf(sale.clientUuid, 1, 1, 1000), config, deviceId: "device-1", actor: ME, sessionMemberId: ME.memberId, offline: true });
+    expect(ret.receiptNumber).toBe("MAADI-R1-R000001");
+    await new SyncEngine(db, t, ctx, clock).run();
+    expect(t.calls).toEqual(["sale", "return"]);
+    expect(t.sent.at(-1)).toMatchObject({ order_client_uuid: sale.clientUuid, lines: [{ line: 1, quantity: 1 }], receipt_seq: 1 });
+    expect(await db.returns.get(ret.clientUuid)).toMatchObject({ syncStatus: "done", serverReceiptNumber: "MAADI-R1-R000001" });
+  });
+
+  it("keeps and reports a return the server refuses, after its refused sale, never ahead of it", async () => {
+    const t = fakeTransport();
+    const sale = await sell(await cartWith([{ id: "v1", qty: 1 }]));
+    const ret = await queueReturn(db, { draft: returnOf(sale.clientUuid, 1, 1, 1000), config, deviceId: "device-1", actor: ME, sessionMemberId: ME.memberId, offline: true });
+    t.answer({ ok: false, kind: "permanent", hint: "price_unknown", detail: null });
+    t.returnAnswers.push({ ok: false, kind: "permanent", hint: "order_not_found", detail: null });
+    await new SyncEngine(db, t, ctx, clock).run();
+    expect(t.calls.slice(0, 2)).toEqual(["sale", "return"]);
+    expect(await db.returns.get(ret.clientUuid)).toMatchObject({ syncStatus: "failed" });
+    expect(t.reportFailure).toHaveBeenCalledWith(expect.objectContaining({ client_uuid: ret.clientUuid }), "order_not_found", null, "return");
+    expect(await db.outbox.where("ref").equals(ret.clientUuid).first()).toMatchObject({ status: "failed", reported: true });
+  });
+
+  it("closes the drawer: a blind count is queued (no expected amount sent) and the till needs a new shift", async () => {
+    const t = fakeTransport();
+    const closed = await queueCloseShift(db, {
+      config, deviceId: "device-1", actor: ME, sessionMemberId: ME.memberId, breakdown: { "20000": 1, "25": 2 },
+      terminalTotals: null, expected: 20050, approval: null, closeUuid: crypto.randomUUID(), offline: true, cashierName: "Mona",
+    });
+    expect(closed.counted).toBe(20050);
+    expect((await db.config.get("register"))!.shift).toBeNull();
+    const row = (await db.outbox.where("kind").equals("close_shift").first())!;
+    expect(row.payload).toMatchObject({ shift_id: "shift-1", counted_breakdown: { "20000": 1, "25": 2 } });
+    expect(row.payload).not.toHaveProperty("expected_cash");
+    await new SyncEngine(db, t, ctx, clock).run();
+    expect(t.calls).toContain("close");
+  });
+
+  it("queues an exchange as one row: credit on both sides, the rest refunded in cash", async () => {
+    const t = fakeTransport();
+    const old = await sell(await cartWith([{ id: "v1", qty: 3 }]));
+    const cart = await cartWith([{ id: "v1", qty: 1 }]);
+    const priced = priceCart(cart, true);
+    const { sale, ret } = await queueExchange(db, {
+      draft: returnOf(old.clientUuid, 1, 2, 2000), cart, payments: [], priced, config, seller: ME,
+      sessionMemberId: ME.memberId, deviceId: "device-1", offline: true,
+    });
+    expect(sale.payments).toEqual([expect.objectContaining({ method: "exchange", amount: 1000 })]);
+    expect(ret.refunds).toEqual([{ method: "exchange", amount: 1000 }, { method: "cash", amount: 1000 }]);
+    expect(await db.outbox.where("kind").equals("exchange").count()).toBe(1);
+    await new SyncEngine(db, t, ctx, clock).run();
+    expect(t.calls).toEqual(["sale", "exchange"]);
+    expect(await db.returns.get(ret.clientUuid)).toMatchObject({ syncStatus: "done", kind: "exchange" });
   });
 });
