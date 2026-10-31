@@ -63,14 +63,21 @@ select is(tests.hint_of($$ select public.complete_return(tests.ret('c6200000-000
     jsonb_build_array(tests.line('c6100000-0000-4000-8000-000000000001', 'a5000000-0000-0000-0000-000000000001', 250)),
     12000, '[{"method":"card","amount":12000}]', 'a0000000-0000-0000-0000-0000000000a3',
     jsonb_build_object('approvals', jsonb_build_object('refund', tests.approval('refund',
-      'c6200000-0000-4000-8000-000000000001', 12000, 'a0000000-0000-0000-0000-0000000000a7'))))) $$),
+      'c6200000-0000-4000-8000-000000000001', 12000, 'a0000000-0000-0000-0000-0000000000a7', 'original'))))) $$),
   'approval_required', 'another cashier''s signature is no approval');
+select is(tests.hint_of($$ select public.complete_return(tests.ret('c6200000-0000-4000-8000-000000000001', 1,
+    'a5f00000-0000-0000-0000-000000000001', 'c6100000-0000-4000-8000-000000000001',
+    jsonb_build_array(tests.line('c6100000-0000-4000-8000-000000000001', 'a5000000-0000-0000-0000-000000000001', 250)),
+    12000, '[{"method":"cash","amount":12000}]', 'a0000000-0000-0000-0000-0000000000a3',
+    jsonb_build_object('refund_mode', 'cash', 'approvals', jsonb_build_object('refund', tests.approval('refund',
+      'c6200000-0000-4000-8000-000000000001', 12000, 'a0000000-0000-0000-0000-0000000000a4', 'original'))))) $$),
+  'approval_required', 'an approval for a refund to the original tenders can''t pay the same amount out in cash');
 select is(public.complete_return(tests.ret('c6200000-0000-4000-8000-000000000001', 1,
     'a5f00000-0000-0000-0000-000000000001', 'c6100000-0000-4000-8000-000000000001',
     jsonb_build_array(tests.line('c6100000-0000-4000-8000-000000000001', 'a5000000-0000-0000-0000-000000000001', 250)),
     12000, '[{"method":"card","amount":12000}]', 'a0000000-0000-0000-0000-0000000000a3',
     jsonb_build_object('approvals', jsonb_build_object('refund', tests.approval('refund',
-      'c6200000-0000-4000-8000-000000000001', 12000, 'a0000000-0000-0000-0000-0000000000a4'))))) ->> 'receipt_number',
+      'c6200000-0000-4000-8000-000000000001', 12000, 'a0000000-0000-0000-0000-0000000000a4', 'original'))))) ->> 'receipt_number',
   'A1-R1-R000001', 'with a manager''s signed approval: 250 g back, return receipt R000001');
 select tests.logout();
 select is((select approved_by from public.returns where client_uuid = 'c6200000-0000-4000-8000-000000000001'),
@@ -82,7 +89,7 @@ select is(public.complete_return(tests.ret('c6200000-0000-4000-8000-000000000001
     jsonb_build_array(tests.line('c6100000-0000-4000-8000-000000000001', 'a5000000-0000-0000-0000-000000000001', 250)),
     12000, '[{"method":"card","amount":12000}]', 'a0000000-0000-0000-0000-0000000000a3',
     jsonb_build_object('approvals', jsonb_build_object('refund', tests.approval('refund',
-      'c6200000-0000-4000-8000-000000000001', 12000, 'a0000000-0000-0000-0000-0000000000a4'))))) ->> 'replayed',
+      'c6200000-0000-4000-8000-000000000001', 12000, 'a0000000-0000-0000-0000-0000000000a4', 'original'))))) ->> 'replayed',
   'true', 'the same return sent again is a replay (no second refund)');
 select tests.logout();
 select is((select count(*) from public.returns where client_uuid = 'c6200000-0000-4000-8000-000000000001'), 1::bigint,
@@ -173,6 +180,12 @@ select tests.logout();
 update public.orders set client_created_at = now() - interval '20 days'
 where client_uuid = 'c6100000-0000-4000-8000-000000000002';
 select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is(tests.hint_of($$ select public.complete_return(tests.ret('c6200000-0000-4000-8000-000000000016', 16,
+    'a5f00000-0000-0000-0000-000000000001', 'c6100000-0000-4000-8000-000000000002',
+    jsonb_build_array(tests.line('c6100000-0000-4000-8000-000000000002', 'a5000000-0000-0000-0000-000000000002', 1)),
+    1000, '[{"method":"cash","amount":1000}]', 'a0000000-0000-0000-0000-0000000000a3',
+    jsonb_build_object('client_created_at', now() - interval '10 days'))) $$),
+  'approval_required', 'a backdated device clock does not dodge the return window');
 select is(tests.hint_of($$ select public.complete_return(tests.ret('c6200000-0000-4000-8000-000000000006', 6,
     'a5f00000-0000-0000-0000-000000000001', 'c6100000-0000-4000-8000-000000000002',
     jsonb_build_array(tests.line('c6100000-0000-4000-8000-000000000002', 'a5000000-0000-0000-0000-000000000002', 1)),
@@ -183,7 +196,7 @@ select is((public.complete_return(tests.ret('c6200000-0000-4000-8000-00000000000
     jsonb_build_array(tests.line('c6100000-0000-4000-8000-000000000002', 'a5000000-0000-0000-0000-000000000002', 1)),
     1000, '[{"method":"cash","amount":1000}]', 'a0000000-0000-0000-0000-0000000000a3',
     jsonb_build_object('approvals', jsonb_build_object('return_no_receipt', tests.approval('return_no_receipt',
-      'c6200000-0000-4000-8000-000000000006', 1000, 'a0000000-0000-0000-0000-0000000000a1'))))) ->> 'total')::bigint,
+      'c6200000-0000-4000-8000-000000000006', 1000, 'a0000000-0000-0000-0000-0000000000a1', 'original'))))) ->> 'total')::bigint,
   1000::bigint, 'with the owner''s approval it goes through');
 select tests.logout();
 select is((select late from public.returns where client_uuid = 'c6200000-0000-4000-8000-000000000006'), true, 'marked late');
@@ -199,21 +212,21 @@ select is(tests.hint_of($$ select public.complete_return(tests.ret('c6200000-000
     '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":2,"unit_price":1000,"tax_rate_bp":0}]',
     2000, '[{"method":"cash","amount":2000}]', 'a0000000-0000-0000-0000-0000000000a3',
     jsonb_build_object('approvals', jsonb_build_object('return_no_receipt', tests.approval('return_no_receipt',
-      'c6200000-0000-4000-8000-000000000007', 2000, 'a0000000-0000-0000-0000-0000000000a4'))))) $$),
+      'c6200000-0000-4000-8000-000000000007', 2000, 'a0000000-0000-0000-0000-0000000000a4', 'original'))))) $$),
   'invalid_refund', 'a no-receipt return is refunded in cash only');
 select is(tests.hint_of($$ select public.complete_return(tests.ret('c6200000-0000-4000-8000-000000000007', 7,
     'a5f00000-0000-0000-0000-000000000001', null,
     '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":2,"unit_price":900,"tax_rate_bp":0}]',
     1800, '[{"method":"cash","amount":1800}]', 'a0000000-0000-0000-0000-0000000000a3',
     jsonb_build_object('refund_mode', 'cash', 'approvals', jsonb_build_object('return_no_receipt', tests.approval('return_no_receipt',
-      'c6200000-0000-4000-8000-000000000007', 2000, 'a0000000-0000-0000-0000-0000000000a4'))))) $$),
+      'c6200000-0000-4000-8000-000000000007', 2000, 'a0000000-0000-0000-0000-0000000000a4', 'cash'))))) $$),
   'price_unknown', 'a no-receipt price the item never had is refused');
 select is((public.complete_return(tests.ret('c6200000-0000-4000-8000-000000000007', 7,
     'a5f00000-0000-0000-0000-000000000001', null,
     '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":2,"unit_price":1000,"tax_rate_bp":0}]',
     2000, '[{"method":"cash","amount":2000}]', 'a0000000-0000-0000-0000-0000000000a3',
     jsonb_build_object('refund_mode', 'cash', 'approvals', jsonb_build_object('return_no_receipt', tests.approval('return_no_receipt',
-      'c6200000-0000-4000-8000-000000000007', 2000, 'a0000000-0000-0000-0000-0000000000a4'))))) ->> 'total')::bigint,
+      'c6200000-0000-4000-8000-000000000007', 2000, 'a0000000-0000-0000-0000-0000000000a4', 'cash'))))) ->> 'total')::bigint,
   2000::bigint, 'with the manager''s approval, priced at the catalog price');
 select tests.logout();
 select results_eq($$ select no_receipt, order_id from public.returns where client_uuid = 'c6200000-0000-4000-8000-000000000007' $$,
@@ -361,6 +374,20 @@ select is((public.complete_exchange(tests.exchange(
     '[{"method":"exchange","amount":576}]')) -> 'return' ->> 'total')::bigint, 1000::bigint,
   'a cheaper new item: 5.76 EGP credit, 4.24 EGP back in cash');
 select tests.logout();
+
+-- A refused exchange a manager dismissed: sent again, nothing of it is written (not even its sale).
+insert into public.sync_failures (client_uuid, org_id, store_id, register_id, kind, payload, hint, reported_by, resolved_at, resolution)
+values ('c6300000-0000-4000-8000-000000000009', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
+        'a1e00000-0000-0000-0000-000000000001', 'exchange', '{}', 'x', '33333333-3333-3333-3333-333333333333', now(), 'dismissed');
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is((public.complete_exchange(tests.exchange(
+    'c6300000-0000-4000-8000-000000000009', 'c6400000-0000-4000-8000-000000000009', 40,
+    '[{"line":1,"quantity":1}]', 1000, '[{"method":"exchange","amount":1000}]',
+    '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":1000,"tax_rate_bp":0}]', 1000,
+    '[{"method":"exchange","amount":1000}]')) ->> 'dismissed')::boolean, true, 'a dismissed exchange answers dismissed');
+select tests.logout();
+select is((select count(*) from public.orders where client_uuid = 'c6400000-0000-4000-8000-000000000009'), 0::bigint,
+  'and its sale was not written');
 
 -- Exchange credit never reaches the drawer.
 select is(((private.shift_totals('a5f00000-0000-0000-0000-000000000001') -> 'sales_by_method' ->> 'exchange')::bigint), 1576::bigint,

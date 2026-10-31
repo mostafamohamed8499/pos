@@ -121,7 +121,9 @@ as $$
 $$;
 
 -- What is still refundable per tender on an order: paid in it minus refunded in it. Exchange
--- credit (paid or refunded) counts as cash.
+-- credit is its own bucket ('exchange'): it never goes back as "original" cash (a card sale
+-- exchanged and returned again would otherwise come out of the drawer); only a cash-mode refund,
+-- which an approval names as such, can pay it out.
 create function private.order_refundable(p_order_id uuid)
 returns jsonb
 language sql
@@ -130,7 +132,7 @@ security definer
 set search_path = ''
 as $$
   with x as (
-    select case when p.method::text = 'exchange' then 'cash' else p.method::text end as method,
+    select p.method::text as method,
            sum(case when p.kind = 'sale' then p.amount else -p.amount end) as amount
     from public.payments p
     where p.status = 'completed'
@@ -297,8 +299,11 @@ begin
       raise exception 'Sale not found' using errcode = 'P0002', hint = 'order_not_found';
     end if;
     v_has_order := true;
+    -- Judged at the device's time only for a device return, and never before the sale or before
+    -- the device held the register (a backdated clock can't dodge the window).
     v_late := coalesce(v_order.client_created_at, v_order.completed_at)
-              < coalesce(v_at, now()) - make_interval(days => v_org.return_window_days);
+              < case when v_device then greatest(coalesce(v_at, now()), v_order.completed_at, v_price_at) else now() end
+                - make_interval(days => v_org.return_window_days);
   end if;
 
   select * into v_shift from public.shifts s
@@ -309,6 +314,15 @@ begin
   end if;
   if v_shift.status <> 'open' then
     v_flags := v_flags || jsonb_build_object('kind', 'late_shift', 'detail', jsonb_build_object('shift_id', v_shift.id));
+  end if;
+  -- Refunds come out of a cashier's own drawer (or an owner's/manager's); offline: kept, flagged.
+  if (v_actor ->> 'role') = 'cashier' and v_shift.cashier_member_id is not null
+     and v_shift.cashier_member_id is distinct from (v_actor ->> 'member_id')::uuid then
+    if not v_device then
+      raise exception 'Another cashier''s drawer' using errcode = 'P0001', hint = 'drawer_handover';
+    end if;
+    v_flags := v_flags || jsonb_build_object('kind', 'other_cashier', 'detail',
+      jsonb_build_object('shift_id', v_shift.id, 'drawer_owner', v_shift.cashier_member_id, 'member_id', v_actor ->> 'member_id'));
   end if;
 
   -- Lines.
@@ -410,21 +424,6 @@ begin
       detail = jsonb_build_object('total', v_total)::text;
   end if;
 
-  -- Permissions: every refund; returns without a receipt or after the window too.
-  v_appr_refund := private.require_permission(v_store.org_id, v_store.id, v_register.id, v_actor, 'refund', v_total,
-    v_client_uuid, jsonb_build_object('approval_id', p -> 'approvals' -> 'refund' ->> 'approval_id',
-                                      'approval', p -> 'approvals' -> 'refund'), v_at);
-  if not v_has_order or v_late then
-    v_appr_nr := private.require_permission(v_store.org_id, v_store.id, v_register.id, v_actor, 'return_no_receipt',
-      v_total, v_client_uuid, jsonb_build_object('approval_id', p -> 'approvals' -> 'return_no_receipt' ->> 'approval_id',
-                                                 'approval', p -> 'approvals' -> 'return_no_receipt'), v_at);
-  end if;
-  if coalesce((v_appr_refund ->> 'offline')::boolean, false) or coalesce((v_appr_nr ->> 'offline')::boolean, false) then
-    v_flags := v_flags || jsonb_build_object('kind', 'offline_approval', 'detail',
-      jsonb_build_object('approved_by', coalesce(v_appr_nr ->> 'approved_by', v_appr_refund ->> 'approved_by'),
-                         'amount', v_total, 'return', v_client_uuid));
-  end if;
-
   -- Refund tenders: Σ = total. "original": each tender at most what is still refundable in it.
   -- "cash" (and every no-receipt return): cash only. Exchange credit only inside an exchange.
   v_mode := coalesce(p ->> 'refund_mode', 'original');
@@ -457,6 +456,23 @@ begin
   end loop;
   if v_paid <> v_total or v_credit_seen <> p_credit then
     raise exception 'Refunds do not match the total' using errcode = 'P0001', hint = 'payment_mismatch';
+  end if;
+
+  -- Permissions: every refund, and returns without a receipt or after the window, with approvals
+  -- bound to where the money goes ("cash" or "original"): an approval for a refund to the card
+  -- can't be used to pay the same amount out of the drawer.
+  v_appr_refund := private.require_permission(v_store.org_id, v_store.id, v_register.id, v_actor, 'refund', v_total,
+    v_client_uuid, jsonb_build_object('approval_id', p -> 'approvals' -> 'refund' ->> 'approval_id',
+                                      'approval', p -> 'approvals' -> 'refund'), v_at, v_mode);
+  if not v_has_order or v_late then
+    v_appr_nr := private.require_permission(v_store.org_id, v_store.id, v_register.id, v_actor, 'return_no_receipt',
+      v_total, v_client_uuid, jsonb_build_object('approval_id', p -> 'approvals' -> 'return_no_receipt' ->> 'approval_id',
+                                                 'approval', p -> 'approvals' -> 'return_no_receipt'), v_at, v_mode);
+  end if;
+  if coalesce((v_appr_refund ->> 'offline')::boolean, false) or coalesce((v_appr_nr ->> 'offline')::boolean, false) then
+    v_flags := v_flags || jsonb_build_object('kind', 'offline_approval', 'detail',
+      jsonb_build_object('approved_by', coalesce(v_appr_nr ->> 'approved_by', v_appr_refund ->> 'approved_by'),
+                         'amount', v_total, 'return', v_client_uuid));
   end if;
 
   -- Return receipt number: the device's own sequence on the register.

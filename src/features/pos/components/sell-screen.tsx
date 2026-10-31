@@ -299,12 +299,22 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     dispatch({ type: "setQuantity", key: line.key, quantity });
   }
 
+  /** What every override in the cart takes off the catalog price (what an approval must cover). */
+  function overrideReduction(lines: CartLine[]) {
+    return lines.reduce((a, l) => a + Math.max(0, lineGross({ ...l, priceOverride: null }) - lineGross(l)), 0);
+  }
+
   async function overridePrice(line: CartLine, price: number | null) {
     if ((line.priceOverride ?? null) === price) return;
     if (price !== null) {
-      const approval = cart.overrideApproval ?? (await permit("price_override", 0, cart.clientUuid, t("voids.overrideDescription")));
+      const reduction = overrideReduction(cart.lines.map((l) => (l.key === line.key ? { ...l, priceOverride: price } : l)));
+      // An earlier approval covers the cart only up to the reduction it was given for.
+      const covered = cart.overrideApproval && cart.overrideApproval.amount >= reduction;
+      const approval = covered
+        ? cart.overrideApproval!
+        : await permit("price_override", reduction, cart.clientUuid, t("voids.overrideDescription"));
       if (approval === false) return;
-      if (approval) dispatch({ type: "setOverrideApproval", approval });
+      if (approval && !covered) dispatch({ type: "setOverrideApproval", approval });
       await logEvent("price_override", Math.abs(lineGross(line) - lineGross({ ...line, priceOverride: price })), approval, {
         quantity: line.quantity, variantId: line.variant.variantId, orderClientUuid: cart.clientUuid,
         detail: { catalog_price: line.variant.unitPrice, price },

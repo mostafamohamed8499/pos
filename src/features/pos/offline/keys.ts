@@ -152,7 +152,8 @@ export const proofMessage = {
     `sale|${clientUuid}|${registerId}|${memberId}|${expectedTotal}|${digest}`,
   approve: (clientUuid: string, amount: number) => `approve|${clientUuid}|${amount}`,
   /** Any Phase 5 approval: the kind is the permission key (or "variance"). */
-  approveKind: (kind: string, subject: string, amount: number) => `approve|${kind}|${subject}|${amount}`,
+  approveKind: (kind: string, subject: string, amount: number, binding?: string | null) =>
+    `approve|${kind}|${subject}|${amount}` + (binding ? `|${binding}` : ""),
   ret: (clientUuid: string, registerId: string, memberId: string, expectedTotal: number, digest: string) =>
     `return|${clientUuid}|${registerId}|${memberId}|${expectedTotal}|${digest}`,
   openShift: (shiftId: string, registerId: string, memberId: string, openingCash: number) =>

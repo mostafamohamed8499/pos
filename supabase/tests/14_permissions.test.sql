@@ -138,8 +138,14 @@ select is(tests.hint_of($$ select public.complete_order(tests.dsale('c7100000-00
     '{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":1000,"tax_rate_bp":0,
       "price_override":700}', 700, 'a0000000-0000-0000-0000-0000000000a3',
     jsonb_build_object('approvals', jsonb_build_object('price_override',
-      tests.approval('price_override', 'c7100000-0000-4000-8000-000000000005', 0, 'a0000000-0000-0000-0000-0000000000a1'))))) $$),
-  'ok', 'the owner''s signature approves it');
+      tests.approval('price_override', 'c7100000-0000-4000-8000-000000000005', 299, 'a0000000-0000-0000-0000-0000000000a1'))))) $$),
+  'approval_required', 'an override approval must cover the whole price reduction (3 EGP here)');
+select is(tests.hint_of($$ select public.complete_order(tests.dsale('c7100000-0000-4000-8000-000000000005', 5,
+    '{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":1000,"tax_rate_bp":0,
+      "price_override":700}', 700, 'a0000000-0000-0000-0000-0000000000a3',
+    jsonb_build_object('approvals', jsonb_build_object('price_override',
+      tests.approval('price_override', 'c7100000-0000-4000-8000-000000000005', 300, 'a0000000-0000-0000-0000-0000000000a1'))))) $$),
+  'ok', 'the owner''s signature for the reduction approves it');
 select is(tests.hint_of($$ select public.complete_order(tests.dsale('c7100000-0000-4000-8000-000000000006', 6,
     '{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":1000,"tax_rate_bp":0,
       "price_override":700}', 700, 'a0000000-0000-0000-0000-0000000000a7',

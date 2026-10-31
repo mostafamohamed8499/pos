@@ -19,6 +19,8 @@ import {
   type ReturnDraft,
 } from "@/features/pos/offline/outbox";
 import { applyPage } from "@/features/pos/offline/pull";
+import { returnableFromSale } from "@/features/pos/offline/returns";
+import { localShiftTotals } from "@/features/pos/offline/shift-totals";
 import { backoffMs, FAILED_RETRY_MS, SyncEngine } from "@/features/pos/offline/sync-engine";
 import { classify, type Outcome, type PullAnswer, type Transport } from "@/features/pos/offline/transport";
 import type { PosVariant } from "@/features/pos/types";
@@ -534,6 +536,46 @@ describe("returns and closes in the outbox", () => {
     expect(row.payload).not.toHaveProperty("expected_cash");
     await new SyncEngine(db, t, ctx, clock).run();
     expect(t.calls).toContain("close");
+  });
+
+  it("a pull doesn't bring back a drawer whose close hasn't landed yet", async () => {
+    await queueCloseShift(db, {
+      config, deviceId: "device-1", actor: ME, sessionMemberId: ME.memberId, breakdown: {}, terminalTotals: null,
+      expected: 0, approval: null, closeUuid: crypto.randomUUID(), offline: true, cashierName: "Mona",
+    });
+    await applyPage(db, pullAnswer()); // the server still has shift-1 open
+    expect((await db.config.get("register"))!.shift).toBeNull();
+  });
+
+  it("moves the till's own rows onto the server's shift, so its drawer figures stay right", async () => {
+    const t = fakeTransport();
+    await db.config.put({ ...config, shift: null });
+    await queueOpenShift(db, REGISTER, 50000, ME, ME.memberId);
+    config = (await db.config.get("register"))!;
+    const sale = await sell(await cartWith([{ id: "v1", qty: 2 }]));
+    t.openShift.mockResolvedValueOnce(ok("server-shift"));
+    t.pull.mockResolvedValue(ok(pullAnswer({ shift: { id: "server-shift", opened_at: "2026-11-01T00:30:00Z", opened_by_name: "Mona", cashier_member_id: ME.memberId, opening_cash: 50000 } })));
+    await new SyncEngine(db, t, ctx, clock).run();
+    expect((await db.sales.get(sale.clientUuid))!.shiftId).toBe("server-shift");
+    const shift = (await db.config.get("register"))!.shift!;
+    expect(shift.id).toBe("server-shift");
+    // Found by shift id even though the server's open time is a later day than the sale.
+    expect((await localShiftTotals(db, shift)).cashSales).toBe(2000);
+  });
+
+  it("offers the original tenders only for what this till knows: no exchange credit, no unknown refunds", async () => {
+    const sale = await sell(await cartWith([{ id: "v1", qty: 2 }]));
+    await db.sales.update(sale.clientUuid, {
+      payments: [
+        { clientUuid: "p1", method: "exchange", amount: 1000, tendered: null, reference: null },
+        { clientUuid: "p2", method: "card", amount: 1000, tendered: null, reference: null },
+      ],
+    });
+    expect((await returnableFromSale(db, (await db.sales.get(sale.clientUuid))!, "en")).refundable).toEqual({ card: 1000 });
+    await db.returned.put({ id: "x", returnClientUuid: "elsewhere", orderClientUuid: sale.clientUuid, line: 1, quantity: 1, amount: 1000, taxAmount: 0 });
+    const r = await returnableFromSale(db, (await db.sales.get(sale.clientUuid))!, "en");
+    expect(r.refundable).toEqual({});
+    expect(r.lines[0]).toMatchObject({ returnedQty: 1, returnedAmount: 1000 });
   });
 
   it("queues an exchange as one row: credit on both sides, the rest refunded in cash", async () => {

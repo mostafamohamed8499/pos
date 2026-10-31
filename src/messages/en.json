@@ -761,7 +761,8 @@
       "refund": "Refund",
       "needsOnline": "This receipt is from another register: connect to the internet, or return without a receipt.",
       "notFound": "No sale with receipt {code}.",
-      "approvalDescription": "Approve a refund of {amount}."
+      "approvalDescription": "Approve a refund of {amount} to the original payment.",
+      "approvalDescriptionCash": "Approve a refund of {amount} in cash from the drawer."
     },
     "returnReceipt": {
       "title": "RETURN",

@@ -231,7 +231,9 @@ export const transport = {
     }),
 
   /** Any Phase 5 approval checked by the server (online): kind = permission key or "variance". */
-  requestKindApproval: (p: { storeId: string; kind: string; subject: string; approverMemberId: string; pin: string; amount: number }) =>
+  requestKindApproval: (p: {
+    storeId: string; kind: string; subject: string; approverMemberId: string; pin: string; amount: number; binding?: string | null;
+  }) =>
     rpc<{ ok: boolean; approval_id?: string; reason?: string }>("request_approval", {
       p_store_id: p.storeId,
       p_kind: p.kind,
@@ -239,6 +241,7 @@ export const transport = {
       p_approver_member_id: p.approverMemberId,
       p_pin: p.pin,
       p_amount: p.amount,
+      p_binding: p.binding ?? null,
     }),
 
   claim: (registerId: string, deviceId: string, force: boolean) =>

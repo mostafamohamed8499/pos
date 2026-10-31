@@ -249,6 +249,7 @@ export type ReturnedRow = {
   line: number;
   quantity: number;
   amount: number;
+  taxAmount?: number;
 };
 
 export type CashMovementRow = {
@@ -349,6 +350,8 @@ export class PosDb extends Dexie {
       events: "clientUuid, shiftId",
       closedShifts: "id, closedAt",
     });
+    // Sales of a shift are found by its id (a shift opened offline gets the server's open time later).
+    this.version(4).stores({ sales: "clientUuid, createdAt, syncStatus, shiftId" });
   }
 }
 

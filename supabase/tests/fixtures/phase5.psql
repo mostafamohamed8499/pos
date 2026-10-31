@@ -129,9 +129,11 @@ create function tests.events(p_events jsonb, p_shift uuid default null) returns 
 $$;
 
 -- An owner/manager approval signed on R1: "approve|<kind>|<subject>|<amount>".
-create function tests.approval(p_kind text, p_subject uuid, p_amount bigint, p_approver uuid) returns jsonb language sql as $$
+-- p_bind: what else it approves (a refund's "cash" / "original" destination).
+create function tests.approval(p_kind text, p_subject uuid, p_amount bigint, p_approver uuid, p_bind text default null)
+returns jsonb language sql as $$
   select jsonb_build_object('approver_member_id', p_approver, 'key_id', tests.key_of(p_approver), 'amount', p_amount,
-                            'proof', tests.sign(format('approve|%s|%s|%s', p_kind, p_subject, p_amount)));
+                            'proof', tests.sign(format('approve|%s|%s|%s', p_kind, p_subject, p_amount) || coalesce('|' || p_bind, '')));
 $$;
 
 create function tests.set_perm(p_role text, p_key text, p_value text) returns void language plpgsql security definer as $$

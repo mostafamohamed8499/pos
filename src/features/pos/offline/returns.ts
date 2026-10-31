@@ -36,20 +36,19 @@ export type ReturnableSale = {
   remote: boolean;
 };
 
-const asRefundMethod = (m: string): RefundMethod => (m === "exchange" ? "cash" : (m as RefundMethod));
 
 /** A sale of this till, with what was returned so far (pulled from the server, plus returns queued here). */
 export async function returnableFromSale(db: PosDb, sale: SaleRow, locale: "ar" | "en"): Promise<ReturnableSale> {
   const pulled = await db.returned.where("orderClientUuid").equals(sale.clientUuid).toArray();
   const pulledReturns = new Set(pulled.map((r) => r.returnClientUuid));
-  const local = (await db.returns.where("orderClientUuid").equals(sale.clientUuid).toArray()).filter(
+  const notPulled = (await db.returns.where("orderClientUuid").equals(sale.clientUuid).toArray()).filter(
     (r) => !pulledReturns.has(r.clientUuid),
   );
   const priced = saleLineTotals(sale);
   const lines = sale.cart.lines.map((l, i): ReturnableLine => {
     const line = i + 1;
     const fromServer = pulled.filter((r) => r.line === line);
-    const fromHere = local.flatMap((r) => r.lines).filter((x) => x.line === line);
+    const fromHere = notPulled.flatMap((r) => r.lines).filter((x) => x.line === line);
     return {
       line,
       variantId: l.variant.variantId,
@@ -60,13 +59,22 @@ export async function returnableFromSale(db: PosDb, sale: SaleRow, locale: "ar" 
       returnedAmount: fromServer.reduce((a, r) => a + r.amount, 0) + fromHere.reduce((a, r) => a + r.amount, 0),
       lineTotal: priced[i].lineTotal,
       tax: priced[i].tax,
-      returnedTax: fromHere.reduce((a, r) => a + r.tax, 0),
+      returnedTax: fromServer.reduce((a, r) => a + (r.taxAmount ?? 0), 0) + fromHere.reduce((a, r) => a + r.tax, 0),
     };
   });
+  // Exchange credit is never refunded as "original" cash (the server keeps it apart), and the
+  // till doesn't know which tenders another register refunded: then only cash is offered.
+  const localReturns = await db.returns.where("orderClientUuid").equals(sale.clientUuid).toArray();
+  const local = new Set(localReturns.map((r) => r.clientUuid));
+  const foreign = pulled.some((r) => !local.has(r.returnClientUuid));
   const refundable: Partial<Record<RefundMethod, number>> = {};
-  for (const p of sale.payments) refundable[asRefundMethod(p.method)] = (refundable[asRefundMethod(p.method)] ?? 0) + p.amount;
-  for (const r of await db.returns.where("orderClientUuid").equals(sale.clientUuid).toArray()) {
-    for (const f of r.refunds) refundable[asRefundMethod(f.method)] = Math.max(0, (refundable[asRefundMethod(f.method)] ?? 0) - f.amount);
+  if (!foreign) {
+    for (const p of sale.payments) {
+      if (p.method !== "exchange") refundable[p.method] = (refundable[p.method] ?? 0) + p.amount;
+    }
+    for (const r of localReturns) {
+      for (const f of r.refunds) if (f.method !== "exchange") refundable[f.method] = Math.max(0, (refundable[f.method] ?? 0) - f.amount);
+    }
   }
   return {
     orderClientUuid: sale.clientUuid,
@@ -97,7 +105,7 @@ export function returnableFromServer(found: FoundOrder, locale: "ar" | "en"): Re
       tax: i.tax_amount,
       returnedTax: i.returned_tax,
     })),
-    refundable: Object.fromEntries(Object.entries(found.refundable).map(([k, v]) => [k, v])) as Partial<Record<RefundMethod, number>>,
+    refundable: Object.fromEntries(Object.entries(found.refundable).filter(([k]) => k !== "exchange")) as Partial<Record<RefundMethod, number>>,
     remote: true,
   };
 }

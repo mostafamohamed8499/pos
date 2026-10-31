@@ -71,13 +71,15 @@ export function shiftTotalsFrom(
 }
 
 export async function localShiftTotals(db: PosDb, shift: NonNullable<RegisterConfig["shift"]>): Promise<LocalShiftTotals> {
-  const [sales, returns, movements, events] = await Promise.all([
-    db.sales.where("createdAt").aboveOrEqual(shift.openedAt.slice(0, 10)).toArray(),
+  const [byShift, untagged, returns, movements, events] = await Promise.all([
+    db.sales.where("shiftId").equals(shift.id).toArray(),
+    // Sales from before Phase 5 carry no shift id: matched by time.
+    db.sales.where("createdAt").aboveOrEqual(shift.openedAt.slice(0, 10)).filter((s) => !s.shiftId).toArray(),
     db.returns.where("shiftId").equals(shift.id).toArray(),
     db.cashMovements.where("shiftId").equals(shift.id).toArray(),
     db.events.where("shiftId").equals(shift.id).toArray(),
   ]);
-  return shiftTotalsFrom(shift, sales, returns, movements, events);
+  return shiftTotalsFrom(shift, [...byShift, ...untagged], returns, movements, events);
 }
 
 /** Per-line totals of a sale as it was rung up (same pricing as complete_order). */

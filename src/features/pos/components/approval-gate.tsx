@@ -22,6 +22,8 @@ export type GateRequest = {
   subject: string;
   amount: number;
   description: string;
+  /** What else the approval names (a refund's "cash" / "original" destination); the server checks it. */
+  binding?: string | null;
 };
 
 export type Approvals = Partial<Record<GateKey, KindApproval>>;
@@ -57,7 +59,7 @@ export function useApprovalGate() {
           approverName: approver.name,
           amount: pending.amount,
           keyId: res.keyId,
-          proof: await sign(res.key, proofMessage.approveKind(k, pending.subject, pending.amount)),
+          proof: await sign(res.key, proofMessage.approveKind(k, pending.subject, pending.amount, pending.binding)),
         };
       }
     } else {
@@ -69,6 +71,7 @@ export function useApprovalGate() {
           approverMemberId,
           pin,
           amount: pending.amount,
+          binding: pending.binding ?? null,
         });
         if (!res.ok) return { ok: false, reason: res.kind === "network" ? (approver.wrapped ? "offline_cap" : "not_enrolled") : (res.hint ?? "unexpected") };
         if (!res.data.ok || !res.data.approval_id) return { ok: false, reason: res.data.reason ?? "wrong_pin" };

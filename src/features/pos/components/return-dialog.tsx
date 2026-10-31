@@ -164,20 +164,27 @@ function ReturnForm({
   const denied = levels.includes("deny");
   const split = mode === "original" && sale ? allocateRefund(sale.refundable, total) : null;
 
-  async function draft(): Promise<ReturnDraft | null> {
+  async function draft(exchange = false): Promise<ReturnDraft | null> {
     if (!lines.length || invalid) return null;
     if (denied) {
       toast.error(tErrors("not_permitted"));
       return null;
     }
     const needed = keys.filter((_, i) => levels[i] === "approve");
+    // The approval names where the money goes: an exchange and a no-receipt return pay in cash.
+    const refundMode = noReceipt || exchange ? "cash" : mode;
     let approvals = {};
     if (needed.length) {
-      const res = await gate.request({ keys: needed, subject: clientUuid, amount: total, description: t("approvalDescription", { amount: formatEgp(total, locale) }) });
+      const res = await gate.request({
+        keys: needed,
+        subject: clientUuid,
+        amount: total,
+        binding: refundMode,
+        description: t(refundMode === "cash" ? "approvalDescriptionCash" : "approvalDescription", { amount: formatEgp(total, locale) }),
+      });
       if (!res) return null;
       approvals = res;
     }
-    const refundMode = noReceipt ? "cash" : mode;
     return {
       clientUuid,
       orderClientUuid: sale?.orderClientUuid ?? null,
@@ -213,7 +220,7 @@ function ReturnForm({
   }
 
   async function exchange() {
-    const d = await draft();
+    const d = await draft(true);
     if (d) onExchange(d);
   }
 

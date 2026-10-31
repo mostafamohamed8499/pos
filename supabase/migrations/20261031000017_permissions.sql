@@ -177,8 +177,10 @@ end;
 $$;
 
 -- Can this user approve p_key for p_amount? Owners always; managers when their own row allows it
--- outright. An approver who has left since signing counts as a manager (their key was made as one).
-create function private.approver_allows(p_org_id uuid, p_approver_user_id uuid, p_key text, p_amount bigint)
+-- outright. An approver who has left since signing (p_signed: a till key made as owner/manager)
+-- counts as a manager; an online approval needs an active approver.
+create function private.approver_allows(p_org_id uuid, p_approver_user_id uuid, p_key text, p_amount bigint,
+                                        p_signed boolean default true)
 returns boolean
 language plpgsql
 stable
@@ -191,6 +193,9 @@ begin
   select m.role::text into v_role from public.org_members m
   where m.org_id = p_org_id and m.user_id = p_approver_user_id and m.status = 'active';
   if v_role is null then
+    if not p_signed then
+      return false;
+    end if;
     v_role := 'manager';
   end if;
   if v_role = 'cashier' then
@@ -209,7 +214,10 @@ alter table public.discount_approvals
     check (kind in ('discount', 'variance', 'refund', 'return_no_receipt', 'void_line', 'void_cart', 'price_override',
                     'no_sale', 'reprint', 'view_shift_totals', 'cash_movement')),
   drop constraint discount_approvals_approved_amount_check,
-  add constraint discount_approvals_approved_amount_check check (approved_amount >= 0);
+  add constraint discount_approvals_approved_amount_check check (approved_amount >= 0),
+  -- What else the approval is bound to besides kind, subject and amount (a refund's "cash" or
+  -- "original" destination): the approver approves exactly that.
+  add column binding text check (char_length(binding) <= 50);
 create index discount_approvals_subject_idx on public.discount_approvals (order_client_uuid, kind);
 
 -- An action that needs p_key for p_amount, done by p_actor (resolve_actor's {user_id, role}).
@@ -217,11 +225,14 @@ create index discount_approvals_subject_idx on public.discount_approvals (order_
 --   deny    → raises not_permitted
 --   approve → p_req.approval_id (online, server PIN check, unused, < 24 h) or p_req.approval
 --             {approver_member_id, key_id, amount, proof} signed on the till over
---             "approve|<kind>|<subject>|<amount>" (amount ≤ org max_offline_approval_amount);
+--             "approve|<kind>|<subject>|<amount>[|<binding>]" (amount ≤ org max_offline_approval_amount);
 --             else raises approval_required. The approver must hold the right outright.
+-- p_bind: what else the approval must say (e.g. a refund's destination); an approval given for
+-- something else doesn't count.
 -- Returns {approved_by, offline} when an approval was used.
 create function private.require_permission(p_org_id uuid, p_store_id uuid, p_register_id uuid, p_actor jsonb,
-                                           p_key text, p_amount bigint, p_subject uuid, p_req jsonb, p_at timestamptz)
+                                           p_key text, p_amount bigint, p_subject uuid, p_req jsonb, p_at timestamptz,
+                                           p_bind text default null)
 returns jsonb
 language plpgsql
 security definer
@@ -250,8 +261,9 @@ begin
       and a.kind = p_key and a.order_client_uuid = p_subject
       and a.requested_by in (auth.uid(), (p_actor ->> 'user_id')::uuid)
       and a.used_at is null and a.created_at > now() - interval '24 hours' and a.approved_amount >= v_amount
+      and a.binding is not distinct from p_bind
     for update;
-    if not found or not private.approver_allows(p_org_id, v_approval.approved_by, p_key, v_amount) then
+    if not found or not private.approver_allows(p_org_id, v_approval.approved_by, p_key, v_amount, false) then
       raise exception 'Needs manager approval' using errcode = 'P0001', hint = 'approval_required',
         detail = jsonb_build_object('permission', p_key)::text;
     end if;
@@ -267,15 +279,15 @@ begin
       detail = jsonb_build_object('permission', p_key)::text;
   end if;
   v_approved_by := private.verify_approval(p_org_id, p_store_id, p_register_id, v_signed,
-    format('approve|%s|%s|%s', p_key, p_subject, v_signed ->> 'amount'), p_at);
+    format('approve|%s|%s|%s', p_key, p_subject, v_signed ->> 'amount') || coalesce('|' || p_bind, ''), p_at);
   if v_approved_by is null or not private.approver_allows(p_org_id, v_approved_by, p_key, v_amount) then
     raise exception 'Needs manager approval' using errcode = 'P0001', hint = 'approval_required',
       detail = jsonb_build_object('permission', p_key)::text;
   end if;
   insert into public.discount_approvals (
-    org_id, store_id, order_client_uuid, requested_by, approved_by, approved_amount, expires_at, used_at, kind)
+    org_id, store_id, order_client_uuid, requested_by, approved_by, approved_amount, expires_at, used_at, kind, binding)
   values (p_org_id, p_store_id, p_subject, (p_actor ->> 'user_id')::uuid, v_approved_by,
-          (v_signed ->> 'amount')::bigint, now(), now(), p_key);
+          (v_signed ->> 'amount')::bigint, now(), now(), p_key, p_bind);
   return jsonb_build_object('approved_by', v_approved_by, 'offline', true);
 end;
 $$;
@@ -284,7 +296,7 @@ $$;
 -- Online approval for any kind (server PIN check, same throttle as discounts).
 -- ===========================================================================
 create function public.request_approval(p_store_id uuid, p_kind text, p_subject uuid, p_approver_member_id uuid,
-                                        p_pin text, p_amount bigint)
+                                        p_pin text, p_amount bigint, p_binding text default null)
 returns jsonb
 language plpgsql
 security definer
@@ -295,7 +307,8 @@ declare
   v_id uuid;
 begin
   if p_subject is null or p_amount is null or p_amount < 0 or p_amount > 100000000000
-     or p_kind is null or not (p_kind = any (private.permission_keys() || array['discount', 'variance'])) then
+     or p_kind is null or not (p_kind = any (private.permission_keys() || array['discount', 'variance']))
+     or char_length(p_binding) > 50 then
     raise exception 'Invalid request' using errcode = '22023', hint = 'invalid_payload';
   end if;
   v_check := private.check_approver_pin(p_store_id, p_approver_member_id, p_pin);
@@ -303,14 +316,14 @@ begin
     return v_check;
   end if;
   if p_kind = any (private.permission_keys())
-     and not private.approver_allows((v_check ->> 'org_id')::uuid, (v_check ->> 'approver_user_id')::uuid, p_kind, p_amount) then
+     and not private.approver_allows((v_check ->> 'org_id')::uuid, (v_check ->> 'approver_user_id')::uuid, p_kind, p_amount, false) then
     return jsonb_build_object('ok', false, 'reason', 'not_approver');
   end if;
 
   insert into public.discount_approvals (
-    org_id, store_id, order_client_uuid, requested_by, approved_by, approved_amount, expires_at, kind)
+    org_id, store_id, order_client_uuid, requested_by, approved_by, approved_amount, expires_at, kind, binding)
   values ((v_check ->> 'org_id')::uuid, p_store_id, p_subject, auth.uid(),
-          (v_check ->> 'approver_user_id')::uuid, p_amount, now() + interval '10 minutes', p_kind)
+          (v_check ->> 'approver_user_id')::uuid, p_amount, now() + interval '10 minutes', p_kind, p_binding)
   returning id into v_id;
   return jsonb_build_object('ok', true, 'approval_id', v_id);
 end;
@@ -371,8 +384,8 @@ begin
 end;
 $$;
 
-revoke all on function public.request_approval(uuid, text, uuid, uuid, text, bigint) from public, anon;
-grant execute on function public.request_approval(uuid, text, uuid, uuid, text, bigint) to authenticated;
+revoke all on function public.request_approval(uuid, text, uuid, uuid, text, bigint, text) from public, anon;
+grant execute on function public.request_approval(uuid, text, uuid, uuid, text, bigint, text) to authenticated;
 revoke all on function public.save_permissions(uuid, jsonb, jsonb) from public, anon;
 grant execute on function public.save_permissions(uuid, jsonb, jsonb) to authenticated;
 

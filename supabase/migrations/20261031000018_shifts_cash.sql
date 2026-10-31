@@ -34,7 +34,7 @@ alter table public.sync_flags drop constraint sync_flags_kind_check;
 alter table public.sync_flags add constraint sync_flags_kind_check check (kind in (
   'negative_stock', 'price_differs', 'inactive_item', 'inactive_customer', 'late_shift',
   'receipt_number_conflict', 'offline_approval', 'member_inactive', 'revoked_key', 'approver_inactive',
-  'variance_pending', 'closed_by_other'));
+  'variance_pending', 'closed_by_other', 'other_cashier'));
 
 create table public.cash_movements (
   id uuid primary key default gen_random_uuid(),
@@ -357,11 +357,18 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('kind', f, 'detail', jsonb_build_object('member_id', v_actor ->> 'member_id'))), '[]')
     into v_flags from jsonb_array_elements_text(v_actor -> 'flags') f;
 
-  -- The drawer owner counts; an owner/manager may close for them. Anyone else (the owner left
-  -- without counting) is recorded and flagged.
+  if nullif(p ->> 'register_id', '') is not null and p ->> 'register_id' <> v_shift.register_id::text then
+    raise exception 'Not allowed' using errcode = '42501', hint = 'not_allowed';
+  end if;
+  -- The drawer owner counts; an owner/manager may close for them. Another cashier may only count
+  -- it on that register's own till (a handover after the owner left), recorded and flagged; never
+  -- from elsewhere, so nobody can close a colleague's drawer remotely.
   if v_shift.cashier_member_id is not null
      and (v_actor ->> 'member_id')::uuid is distinct from v_shift.cashier_member_id
      and (v_actor ->> 'role') not in ('owner', 'manager') then
+    if nullif(p ->> 'device_id', '') is null then
+      raise exception 'Another cashier''s drawer' using errcode = '42501', hint = 'drawer_handover';
+    end if;
     v_flags := v_flags || jsonb_build_object('kind', 'closed_by_other', 'detail',
       jsonb_build_object('shift_id', v_shift.id, 'drawer_owner', v_shift.cashier_member_id, 'closed_by', v_actor ->> 'member_id'));
   end if;
@@ -378,8 +385,9 @@ begin
       where a.id = (p ->> 'approval_id')::uuid and a.org_id = v_shift.org_id and a.store_id = v_shift.store_id
         and a.kind = 'variance' and a.order_client_uuid = v_close_uuid and a.used_at is null
         and a.created_at > now() - interval '24 hours' and a.approved_amount >= abs(v_variance)
+        and a.requested_by in (v_user_id, (v_actor ->> 'user_id')::uuid)
       for update;
-      if found then
+      if found and private.approver_allows(v_shift.org_id, v_approval.approved_by, null, 0, false) then
         update public.discount_approvals set used_at = now() where id = v_approval.id;
         v_approved_by := v_approval.approved_by;
       end if;
@@ -549,6 +557,15 @@ begin
   if v_shift.status <> 'open' then
     v_flags := v_flags || jsonb_build_object('kind', 'late_shift', 'detail', jsonb_build_object('shift_id', v_shift.id));
   end if;
+  -- Cash in or out of a cashier's drawer is theirs (or an owner's/manager's); offline it is kept, flagged.
+  if (v_actor ->> 'role') = 'cashier' and v_shift.cashier_member_id is not null
+     and v_shift.cashier_member_id is distinct from (v_actor ->> 'member_id')::uuid then
+    if not v_device then
+      raise exception 'Another cashier''s drawer' using errcode = 'P0001', hint = 'drawer_handover';
+    end if;
+    v_flags := v_flags || jsonb_build_object('kind', 'other_cashier', 'detail',
+      jsonb_build_object('shift_id', v_shift.id, 'drawer_owner', v_shift.cashier_member_id, 'member_id', v_actor ->> 'member_id'));
+  end if;
 
   v_approval := private.require_permission(v_register.org_id, v_register.store_id, v_register.id, v_actor,
     'cash_movement', v_amount, v_client_uuid, p, v_at);
@@ -587,12 +604,24 @@ create policy cash_receipts_select on storage.objects for select to authenticate
     bucket_id = 'cash-receipts'
     and exists (select 1 from private.user_store_ids('{owner,manager}') s where s::text = (storage.foldername(name))[2])
   );
+-- A photo may be uploaded only for a movement the uploader recorded or synced.
+create function private.can_upload_cash_photo(p_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.cash_movements m
+    where p_name = format('%s/%s/cash/%s.webp', m.org_id, m.store_id, m.id)
+      and m.photo_path is null
+      and (m.created_by = auth.uid() or m.synced_by = auth.uid())
+      and m.store_id in (select private.user_store_ids()));
+$$;
+
 create policy cash_receipts_insert on storage.objects for insert to authenticated
-  with check (
-    bucket_id = 'cash-receipts'
-    and exists (select 1 from private.user_store_ids() s where s::text = (storage.foldername(name))[2])
-    and exists (select 1 from private.user_org_ids() o where o::text = (storage.foldername(name))[1])
-  );
+  with check (bucket_id = 'cash-receipts' and private.can_upload_cash_photo(name));
 
 create function public.attach_cash_movement_photo(p_id uuid, p_path text)
 returns void
@@ -605,6 +634,7 @@ declare
 begin
   select * into v from public.cash_movements m
   where m.id = p_id and m.store_id in (select private.user_store_ids())
+    and (m.created_by = auth.uid() or m.synced_by = auth.uid())
   for update;
   if not found or v.photo_path is not null
      or p_path is distinct from format('%s/%s/cash/%s.webp', v.org_id, v.store_id, v.id) then

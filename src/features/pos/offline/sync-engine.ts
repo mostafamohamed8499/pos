@@ -155,7 +155,7 @@ export class SyncEngine {
     // The pull may have brought the shift that was already open on the server.
     const config = await this.db.config.get("register");
     if (config?.shift && !config.shift.pending) {
-      await this.db.transaction("rw", [this.db.outbox, this.db.sales, this.db.returns, this.db.cashMovements], () =>
+      await this.db.transaction("rw", [this.db.outbox, this.db.sales, this.db.returns, this.db.cashMovements, this.db.events], () =>
         this.rescueRefusedShifts(config.shift!.id),
       );
     }
@@ -284,7 +284,7 @@ export class SyncEngine {
 
   private async applyDone(row: OutboxRow, data: unknown) {
     const db = this.db;
-    await db.transaction("rw", [db.outbox, db.sales, db.held, db.config, db.customers, db.returns, db.cashMovements, db.closedShifts], async () => {
+    await db.transaction("rw", [db.outbox, db.sales, db.held, db.config, db.customers, db.returns, db.cashMovements, db.closedShifts, db.events], async () => {
       await db.outbox.update(row.seq!, { status: "done", result: (data ?? null) as Record<string, unknown> | null, lastError: null });
       if (row.kind === "sale") {
         // `dismissed`: a manager closed this refused sale by hand on the server.
@@ -339,7 +339,7 @@ export class SyncEngine {
     const db = this.db;
     // A refused held change: the server's copy replaces ours (fetched before the transaction).
     const server = row.kind === "held_save" || row.kind === "held_update" ? await this.transport.heldOrder(row.ref) : null;
-    await db.transaction("rw", [db.outbox, db.sales, db.customers, db.held, db.config, db.returns, db.cashMovements], async () => {
+    await db.transaction("rw", [db.outbox, db.sales, db.customers, db.held, db.config, db.returns, db.cashMovements, db.events], async () => {
       await db.outbox.update(row.seq!, {
         status: "done",
         result: { rejected: hint },
@@ -406,6 +406,13 @@ export class SyncEngine {
       // A failed row moved onto a real shift is sent again right away.
       await this.db.outbox.update(r.seq!, { payload, status: "pending", nextAttemptAt: 0 });
       if (r.status === "failed") await this.setStatus(r, "pending");
+    }
+    // The till's own copies follow, so its X/Z figures and the blind-count check stay on this shift.
+    if (field === "shift_id" && to) {
+      await this.db.sales.where("shiftId").equals(from).modify({ shiftId: to });
+      await this.db.returns.where("shiftId").equals(from).modify({ shiftId: to });
+      await this.db.cashMovements.where("shiftId").equals(from).modify({ shiftId: to });
+      await this.db.events.where("shiftId").equals(from).modify({ shiftId: to });
     }
     if (field === "customer_id") {
       await this.db.sales.toCollection().modify((s) => {

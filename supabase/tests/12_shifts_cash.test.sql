@@ -5,6 +5,11 @@ begin;
 \ir fixtures/phase5.psql
 select no_plan();
 
+create function tests.movement_id(p_client uuid) returns uuid language sql security definer as $$
+  select id from public.cash_movements where client_uuid = p_client;
+$$;
+grant execute on all functions in schema tests to authenticated;
+
 -- ===========================================================================
 -- Denominations and the count
 -- ===========================================================================
@@ -219,7 +224,7 @@ select tests.login_as('77777777-7777-7777-7777-777777777777');
 select is(tests.hint_of($$ select public.complete_order(tests.sale('c5100000-0000-4000-8000-000000000010', 10,
     'a5f80000-0000-0000-0000-000000000008',
     '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":1000,"tax_rate_bp":0}]', 1000,
-    '[{"method":"cash","amount":1000}]', 'a0000000-0000-0000-0000-0000000000a7')) $$),
+    '[{"method":"cash","amount":1000}]', 'a0000000-0000-0000-0000-0000000000a7') - 'device_id') $$),
   'drawer_handover', 'another cashier cannot sell on someone else''s drawer online');
 select lives_ok($$ select public.complete_order(tests.sale('c5100000-0000-4000-8000-000000000010', 10,
     'a5f80000-0000-0000-0000-000000000008',
@@ -237,6 +242,16 @@ select lives_ok($$ select public.complete_order(tests.sale('c5100000-0000-4000-8
   'a manager can ring up on the cashier''s drawer');
 select tests.logout();
 select tests.login_as('77777777-7777-7777-7777-777777777777');
+select is(tests.hint_of($$ select public.close_shift(tests.close('c5000000-0000-4000-8000-000000000009',
+    'a5f80000-0000-0000-0000-000000000008', '{"1000":2}', 'a0000000-0000-0000-0000-0000000000a7') - 'device_id') $$),
+  'drawer_handover', 'another cashier cannot close a colleague''s drawer from anywhere but that till');
+select is(tests.hint_of($$ select public.close_shift(tests.close('c5000000-0000-4000-8000-000000000009',
+    'a5f80000-0000-0000-0000-000000000008', '{"1000":2}', 'a0000000-0000-0000-0000-0000000000a7')
+    || '{"register_id":"a1e00000-0000-0000-0000-000000000002"}') $$),
+  'not_allowed', 'a close naming another register is refused');
+select is(tests.hint_of($$ select public.record_cash_movement(tests.cash('c5300000-0000-4000-8000-000000000020',
+    'a5f80000-0000-0000-0000-000000000008', 'pay_out', 100, 'a0000000-0000-0000-0000-0000000000a7') - 'device_id') $$),
+  'drawer_handover', 'nor take cash out of it online');
 select lives_ok($$ select public.close_shift(tests.close('c5000000-0000-4000-8000-000000000009', 'a5f80000-0000-0000-0000-000000000008',
     '{"1000":2}', 'a0000000-0000-0000-0000-0000000000a7')) $$,
   'another cashier can count a drawer whose owner left');
@@ -259,6 +274,21 @@ select is(tests.update_count('cash_movements', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa
 select tests.logout();
 
 select tests.login_as('33333333-3333-3333-3333-333333333333');
+select tests.logout();
+select tests.login_as('77777777-7777-7777-7777-777777777777');
+select is(tests.hint_of(format($$ select public.attach_cash_movement_photo('%1$s',
+    'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/a1000000-0000-0000-0000-000000000001/cash/%1$s.webp') $$,
+    tests.movement_id('c5300000-0000-4000-8000-000000000010'))),
+  'not_allowed', 'another cashier cannot attach a photo to someone else''s movement');
+select ok(not private.can_upload_cash_photo(format('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/a1000000-0000-0000-0000-000000000001/cash/%s.webp',
+    tests.movement_id('c5300000-0000-4000-8000-000000000010'))),
+  'nor upload one for it');
+select tests.logout();
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select ok(private.can_upload_cash_photo(format('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/a1000000-0000-0000-0000-000000000001/cash/%s.webp',
+    (select id from public.cash_movements where client_uuid = 'c5300000-0000-4000-8000-000000000010'))),
+  'the cashier who recorded it can upload its photo');
+select is((select count(*) from public.payments), 0::bigint, 'cashiers cannot read payments (blind count)');
 select is(tests.hint_of(format($$ select public.attach_cash_movement_photo('%s', 'x/y.webp') $$,
     (select id from public.cash_movements where client_uuid = 'c5300000-0000-4000-8000-000000000010'))),
   'not_allowed', 'a photo path outside the movement''s folder is refused');

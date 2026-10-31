@@ -11,6 +11,12 @@ Status: **Approved (2026-10-29) and implemented (2026-10-31).** Deviations from 
 - Approval kinds are the permission keys themselves (plus `discount`, `variance`).
 - No printed slip for cash movements; no Z sequence number (the Z-report shows the shift's dates).
 - X-report with `view_shift_totals = approve` asks a manager on the till; nothing is recorded on the server for it.
+- After the independent reviews (2026-10-31): refund approvals bind the destination (cash/original) and exchange
+  credit is never refunded as original cash; override approvals cover the price reduction; cashiers can't close,
+  refund or move cash on another cashier's drawer except from that register's till; cashiers can't read payments;
+  the return window can't be dodged with a backdated clock; dismissed exchanges write nothing; online approvals need
+  an active approver; receipt photos only by whoever recorded the movement; the till re-points its own rows with
+  the shift and never resurrects a closed one.
 - Handover is not in the Playwright run (pgTAP covers the drawer rules); the e2e run covers offline return,
   exchange and a pending blind count.
 

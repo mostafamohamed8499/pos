@@ -761,7 +761,8 @@
       "refund": "رد المبلغ",
       "needsOnline": "هذا الإيصال من جهاز آخر: اتصل بالإنترنت أو ارجع بدون إيصال.",
       "notFound": "لا توجد عملية بيع بالإيصال {code}.",
-      "approvalDescription": "اعتماد رد مبلغ {amount}."
+      "approvalDescription": "اعتماد رد {amount} إلى طريقة الدفع الأصلية.",
+      "approvalDescriptionCash": "اعتماد رد {amount} نقدًا من الدرج."
     },
     "returnReceipt": {
       "title": "مرتجع",

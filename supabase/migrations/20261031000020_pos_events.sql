@@ -292,6 +292,7 @@ declare
   v_override_approval jsonb;
   v_credit bigint := coalesce(nullif(current_setting('pos.exchange_credit', true), '')::bigint, 0);
   v_credit_seen bigint := 0;
+  v_override_amount bigint := 0;
   i integer;
 begin
   if v_user_id is null then
@@ -384,7 +385,8 @@ begin
   -- One shift = one cashier's drawer. Owners/managers may ring up on it.
   if (v_actor ->> 'role') = 'cashier' and v_shift.cashier_member_id is not null
      and v_shift.cashier_member_id is distinct from (v_actor ->> 'member_id')::uuid then
-    if not coalesce((p_order ->> 'offline')::boolean, false) then
+    -- Only a device's sale (rung up on that till, maybe offline) is kept and flagged.
+    if not v_device then
       raise exception 'Another cashier''s drawer' using errcode = 'P0001', hint = 'drawer_handover';
     end if;
     v_flags := v_flags || jsonb_build_object('kind', 'other_cashier', 'detail',
@@ -508,6 +510,12 @@ begin
       end if;
       v_gross := private.div_round(v_qty::numeric * v_unit_price, 1000);
     end if;
+    -- What the overrides take off the catalog price: the amount an override approval must cover.
+    if v_source = 'override' then
+      v_override_amount := v_override_amount + greatest(
+        case v_variant.sell_by when 'unit' then v_qty * v_catalog_price
+             else private.div_round(v_qty::numeric * v_catalog_price, 1000) end - v_gross, 0);
+    end if;
 
     v_pricing_in := v_pricing_in || jsonb_build_object(
       'gross', v_gross, 'tax_rate_bp', v_tax_rate, 'discount', v_line -> 'discount');
@@ -521,7 +529,7 @@ begin
 
   if v_overridden then
     v_override_approval := private.require_permission(v_store.org_id, v_store.id, v_register.id, v_actor,
-      'price_override', 0, v_client_uuid,
+      'price_override', v_override_amount, v_client_uuid,
       jsonb_build_object('approval_id', p_order -> 'approvals' -> 'price_override' ->> 'approval_id',
                          'approval', p_order -> 'approvals' -> 'price_override'), v_client_created_at);
     if coalesce((v_override_approval ->> 'offline')::boolean, false) then
@@ -941,6 +949,12 @@ begin
     raise exception 'Invalid payload' using errcode = '22023', hint = 'invalid_payload';
   end if;
   v_credit := least((v_ret ->> 'expected_total')::numeric, (v_sale ->> 'expected_total')::numeric)::bigint;
+  -- A manager dismissed this exchange (reported under its return's key): nothing of it is written.
+  if exists (select 1 from public.sync_failures f
+             where f.client_uuid::text = v_ret ->> 'client_uuid' and f.resolution = 'dismissed'
+               and f.store_id::text = v_ret ->> 'store_id') then
+    return jsonb_build_object('dismissed', true);
+  end if;
 
   perform set_config('pos.exchange_credit', v_credit::text, true);
   v_sale_result := public.complete_order(v_sale);
@@ -949,6 +963,9 @@ begin
     return jsonb_build_object('dismissed', true);
   end if;
   v_return_result := private.apply_return(v_ret, v_credit, (v_sale_result ->> 'order_id')::uuid);
+  if coalesce((v_return_result ->> 'dismissed')::boolean, false) then
+    raise exception 'Exchange dismissed' using errcode = 'P0001', hint = 'invalid_payload';
+  end if;
   if coalesce((v_sale_result ->> 'replayed')::boolean, false) <> coalesce((v_return_result ->> 'replayed')::boolean, false) then
     raise exception 'This key was already used' using errcode = '23505', hint = 'replay_mismatch';
   end if;
@@ -1160,7 +1177,7 @@ begin
              count(*) filter (where e.kind = 'price_override') as overrides
       from public.pos_events e
       where e.store_id = any (v_stores) and (p_register_id is null or e.register_id = p_register_id)
-        and coalesce(e.client_at, e.created_at) between p_from and p_to
+        and e.created_at between p_from and p_to
       group by 1
     ),
     rf as (
@@ -1169,7 +1186,7 @@ begin
       from public.returns r
       where r.store_id = any (v_stores) and (p_register_id is null or r.register_id = p_register_id)
         and r.status = 'completed' and r.member_id is not null
-        and coalesce(r.client_created_at, r.created_at) between p_from and p_to
+        and r.created_at between p_from and p_to
       group by 1
     ),
     ds as (
@@ -1180,7 +1197,7 @@ begin
       from public.orders o
       join public.org_members m on m.org_id = o.org_id and m.user_id = o.created_by
       where o.store_id = any (v_stores) and (p_register_id is null or o.register_id = p_register_id)
-        and o.status = 'completed' and coalesce(o.client_created_at, o.created_at) between p_from and p_to
+        and o.status = 'completed' and o.created_at between p_from and p_to
       group by 1
     ),
     sh as (
@@ -1251,7 +1268,7 @@ begin
       from public.pos_events e
       where e.store_id = any (v_stores) and (p_register_id is null or e.register_id = p_register_id)
         and (p_member_id is null or e.member_id = p_member_id) and (p_kind is null or e.kind = p_kind)
-        and coalesce(e.client_at, e.created_at) between p_from and p_to
+        and e.created_at between p_from and p_to
       union all
       select coalesce(r.client_created_at, r.created_at), 'refund', r.member_id, r.store_id, r.register_id, r.total, null,
              r.receipt_number, jsonb_build_object('no_receipt', r.no_receipt, 'late', r.late, 'kind', r.kind,
@@ -1259,7 +1276,7 @@ begin
       from public.returns r
       where r.store_id = any (v_stores) and (p_register_id is null or r.register_id = p_register_id)
         and (p_member_id is null or r.member_id = p_member_id) and (p_kind is null or p_kind = 'refund')
-        and r.status = 'completed' and coalesce(r.client_created_at, r.created_at) between p_from and p_to
+        and r.status = 'completed' and r.created_at between p_from and p_to
       union all
       select coalesce(o.client_created_at, o.created_at), 'discount', m.id, o.store_id, o.register_id, o.discount_total,
              null, o.receipt_number, jsonb_build_object('total', o.total, 'approved', o.discount_approved_by is not null)
@@ -1268,7 +1285,7 @@ begin
       where o.store_id = any (v_stores) and (p_register_id is null or o.register_id = p_register_id)
         and (p_member_id is null or m.id = p_member_id) and (p_kind is null or p_kind = 'discount')
         and o.status = 'completed' and o.discount_total > 0
-        and coalesce(o.client_created_at, o.created_at) between p_from and p_to
+        and o.created_at between p_from and p_to
       union all
       select s.closed_at, 'variance', s.cashier_member_id, s.store_id, s.register_id, abs(s.cash_difference), null,
              s.id::text, jsonb_build_object('variance', s.cash_difference, 'status', s.variance_status,
@@ -1359,3 +1376,11 @@ grant execute on function public.search_audit_log(uuid, timestamptz, timestamptz
 
 revoke all on all functions in schema private from public, anon;
 grant execute on all functions in schema private to authenticated, service_role;
+
+-- ===========================================================================
+-- Blind count: cashiers can't read the payments their drawer's expected cash is built from
+-- (owners/managers only). The till keeps its own copy of what it rang up.
+-- ===========================================================================
+drop policy payments_select on public.payments;
+create policy payments_select on public.payments for select to authenticated
+  using (store_id in (select private.user_store_ids('{owner,manager}')) or (select private.is_super_admin()));

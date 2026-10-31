@@ -111,14 +111,14 @@ isOneToOne: false
                   ]
                 },"discount_approvals": {
                   Row: {
-                    "approved_amount": number,"approved_by": string,"created_at": string,"expires_at": string,"id": string,"kind": string,"order_client_uuid": string,"org_id": string,"requested_by": string,"store_id": string,"used_at": string | null
+                    "approved_amount": number,"approved_by": string,"binding": string | null,"created_at": string,"expires_at": string,"id": string,"kind": string,"order_client_uuid": string,"org_id": string,"requested_by": string,"store_id": string,"used_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "approved_amount": number,"approved_by": string,"created_at"?: string,"expires_at": string,"id"?: string,"kind"?: string,"order_client_uuid": string,"org_id": string,"requested_by": string,"store_id": string,"used_at"?: string | null
+                    "approved_amount": number,"approved_by": string,"binding"?: string | null,"created_at"?: string,"expires_at": string,"id"?: string,"kind"?: string,"order_client_uuid": string,"org_id": string,"requested_by": string,"store_id": string,"used_at"?: string | null
                   }
                   Update: {
-                    "approved_amount"?: number,"approved_by"?: string,"created_at"?: string,"expires_at"?: string,"id"?: string,"kind"?: string,"order_client_uuid"?: string,"org_id"?: string,"requested_by"?: string,"store_id"?: string,"used_at"?: string | null
+                    "approved_amount"?: number,"approved_by"?: string,"binding"?: string | null,"created_at"?: string,"expires_at"?: string,"id"?: string,"kind"?: string,"order_client_uuid"?: string,"org_id"?: string,"requested_by"?: string,"store_id"?: string,"used_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -1004,7 +1004,7 @@ isOneToOne: false
 { Args: { "p_detail": string,"p_hint": string,"p_kind"?: string,"p_payload": Json }; Returns: undefined
                            },
 "request_approval":
-{ Args: { "p_amount": number,"p_approver_member_id": string,"p_kind": string,"p_pin": string,"p_store_id": string,"p_subject": string }; Returns: Json
+{ Args: { "p_amount": number,"p_approver_member_id": string,"p_binding"?: string,"p_kind": string,"p_pin": string,"p_store_id": string,"p_subject": string }; Returns: Json
                            },
 "request_discount_approval":
 { Args: { "p_amount": number,"p_approver_member_id": string,"p_order_client_uuid": string,"p_pin": string,"p_store_id": string }; Returns: Json

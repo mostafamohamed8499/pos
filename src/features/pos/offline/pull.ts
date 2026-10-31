@@ -36,10 +36,16 @@ export async function applyPage(db: PosDb, a: PullAnswer) {
     [db.config, db.counter, db.categories, db.products, db.variants, db.stock, db.customers, db.members, db.tillKeys, db.held, db.outbox, db.returned],
     async () => {
       const current = await db.config.get("register");
+      // A shift closed here whose close hasn't landed (or was refused) stays closed on this till.
+      const closing = new Set(
+        (await db.outbox.where("kind").equals("close_shift").toArray())
+          .filter((o) => o.status !== "done")
+          .map((o) => o.payload.shift_id as string),
+      );
       // A shift opened on this till and not synced yet stays until its open_shift lands.
       const shift: RegisterConfig["shift"] = current?.shift?.pending
         ? current.shift
-        : a.shift
+        : a.shift && !closing.has(a.shift.id)
           ? {
               id: a.shift.id,
               openedAt: a.shift.opened_at,
@@ -93,6 +99,7 @@ export async function applyPage(db: PosDb, a: PullAnswer) {
           line: r.line,
           quantity: r.quantity,
           amount: r.amount,
+          taxAmount: r.tax_amount,
         })),
       );
 
