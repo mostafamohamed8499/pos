@@ -54,8 +54,8 @@ If `docker` isn't on PATH in a non-login shell, prefix commands with
 12. **Audit:** `audit_row_change` trigger logs config tables fully and orders/payments on UPDATE.
 13. **Every manual stock change goes through `adjust_stock()`** (reasons `received`, `damaged`, `count`, `correction`). It locks the level row, so a count computes `counted − on_hand` safely, and it is idempotent on `client_uuid`. Never insert manual movements from app code.
 14. Authorization lives in the database (RLS + security-definer RPCs). UI checks only hide things. Server Actions re-check the session.
-16. **Permissions are a matrix in the database** (`role_permissions`, one row per org and role, `allow` / `approve` / `deny` plus money limits). Every Phase 5 RPC calls `private.require_permission` with the actor's role (the lower of the signing key's role and the member's role now); `complete_order` reads the role's `max_discount_bp`. The owner row is fixed at full rights. The till only follows the matrix (`src/lib/permissions.ts` mirrors `private.permission_for`).
 15. **Every sale is local-first.** The till writes it to its outbox (with its receipt number) in one IndexedDB transaction, prints, then syncs through `complete_order`. Never call `complete_order` from UI code; never block a sale on the network. A sale the server refuses is kept, reported (`sync_failures`) and shown to managers; it is never dropped.
+16. **Permissions are a matrix in the database** (`role_permissions`, one row per org and role, `allow` / `approve` / `deny` plus money limits). Every Phase 5 RPC calls `private.require_permission` with the actor's role (the lower of the signing key's role and the member's role now); `complete_order` reads the role's `max_discount_bp`. The owner row is fixed at full rights. The till only follows the matrix (`src/lib/permissions.ts` mirrors `private.permission_for`).
 
 ## Roles & access
 
