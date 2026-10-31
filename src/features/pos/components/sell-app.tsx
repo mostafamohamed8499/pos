@@ -46,7 +46,15 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
   const [zReport, setZReport] = useState<ShiftReportData | null>(null);
   const [handover, setHandover] = useState(false);
   const { printer, element: printElement } = useBrowserPrinter();
-  const lastClosed = useLive(() => db.closedShifts.orderBy("closedAt").last(), [db], undefined);
+  // The drawer just closed here (a handover): the next one usually opens with its count.
+  const lastClosed = useLive(
+    async () => {
+      const c = await db.closedShifts.orderBy("closedAt").last();
+      return c && Date.now() - Date.parse(c.closedAt) < 12 * 3_600_000 ? c : undefined;
+    },
+    [db],
+    undefined,
+  );
 
   useEffect(() => {
     let live = true;
@@ -225,7 +233,7 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
         <OpenShiftCard
           registerName={config.register.name}
           storeName={config.store.name}
-          defaultCash={lastClosed && Date.now() - Date.parse(lastClosed.closedAt) < 12 * 3_600_000 ? lastClosed.counted : null}
+          defaultCash={lastClosed?.counted ?? null}
           onOpen={async (openingCash) => {
             await queueOpenShift(db, registerId, openingCash, actor, sessionMember.memberId);
             engine.kick();

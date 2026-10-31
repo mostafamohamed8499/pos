@@ -63,7 +63,7 @@ const settingsSchema = z.object({
   scaleFormat: z.unknown().optional(),
 });
 
-/** Owner: cashier discount limit. Owner/manager: scale label format of the active branch. */
+/** Owner: cashier discount limit (the matrix's cashier row). Owner/manager: scale label format of the active branch. */
 export async function savePosSettings(input: z.input<typeof settingsSchema>): Promise<ActionResult> {
   const ctx = await requireEditor();
   const parsed = settingsSchema.safeParse(input);
@@ -74,7 +74,11 @@ export async function savePosSettings(input: z.input<typeof settingsSchema>): Pr
     if (ctx.role !== "owner") return { ok: false, error: "forbidden" };
     const bp = percentToBp(parsed.data.maxDiscountPercent);
     if (bp === null) return { ok: false, error: "validation", fieldErrors: { maxDiscount: "percent" } };
-    const { error } = await supabase.from("organizations").update({ max_cashier_discount_bp: bp }).eq("id", ctx.org.id);
+    const { error } = await supabase.rpc("save_permissions", {
+      p_org_id: ctx.org.id,
+      p_roles: { cashier: { max_discount_bp: bp } },
+      p_settings: {},
+    });
     if (error) return fail(error);
   }
 

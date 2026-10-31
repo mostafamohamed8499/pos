@@ -119,7 +119,7 @@ function ReturnForm({
   });
 
   useEffect(() => {
-    if (!noReceipt || !search.trim()) return setResults([]);
+    if (!noReceipt || !search.trim()) return;
     let live = true;
     void searchVariants(db, { query: search, categoryId: null, offset: 0, limit: PAGE_SIZE }).then((r) => live && setResults(r.items.slice(0, 8)));
     return () => {
@@ -304,7 +304,7 @@ function ReturnForm({
       {noReceipt && (
         <div className="flex flex-col gap-2">
           <Input autoFocus placeholder={t("searchItem")} aria-label={t("searchItem")} value={search} onChange={(e) => setSearch(e.target.value)} />
-          {results.length > 0 && (
+          {search.trim() !== "" && results.length > 0 && (
             <ul className="flex flex-col divide-y rounded-lg border">
               {results.map((v) => (
                 <li key={v.variantId}>
@@ -324,7 +324,7 @@ function ReturnForm({
               <span className="text-xs text-muted-foreground">{x.variant.sellBy === "weight" ? t("grams") : t("pieces")}</span>
               <Checkbox checked={x.damaged} aria-label={t("damagedOf", { name: variantLabel(x.variant, locale) })}
                 onCheckedChange={(c) => setLoose(loose.map((y, j) => (j === i ? { ...y, damaged: c === true } : y)))} />
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={tPos("remove")} onClick={() => setLoose(loose.filter((_, j) => j !== i))}>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={tPos("removeLine")} onClick={() => setLoose(loose.filter((_, j) => j !== i))}>
                 <Trash2Icon />
               </Button>
             </div>

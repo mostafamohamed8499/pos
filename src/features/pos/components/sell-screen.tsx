@@ -20,13 +20,14 @@ import type { Locale } from "@/i18n/config";
 import { formatEgp } from "@/lib/money";
 import { gramsForPrice, needsApproval } from "@/lib/pricing";
 import { DEFAULT_SCALE_FORMAT, isValidScaleFormat, parseScaleBarcode } from "@/lib/scale-barcode";
-import { cartReducer, emptyCart, priceCart, type Cart, type CartOwner } from "../cart/cart-reducer";
+import { cartReducer, emptyCart, lineGross, priceCart, type Cart, type CartLine, type CartOwner } from "../cart/cart-reducer";
 import { findCode, PAGE_SIZE, searchVariants } from "../offline/catalog";
 import { getMeta, type HeldRow, type SaleRow } from "../offline/db";
 import { useLive } from "../offline/hooks";
 import { verifyPin } from "../offline/identity";
 import { proofMessage, sign } from "../offline/keys";
-import { queueHeldUpdate, queueHold, queueSale } from "../offline/outbox";
+import { queueEvent, queueExchange, queueHeldUpdate, queueHold, queueSale, type KindApproval, type ReturnDraft } from "../offline/outbox";
+import { localShiftTotals } from "../offline/shift-totals";
 import { useTill } from "../offline/till-context";
 import { transport } from "../offline/transport";
 import { loadAutoPrint, saveAutoPrint, type ParkedCart } from "../parked";
@@ -36,6 +37,13 @@ import { receiptFromSale, type ReceiptData } from "../receipt/receipt-data";
 import { useBarcodeScanner } from "../scanner";
 import type { PosContext, PosVariant } from "../types";
 import { ApprovalDialog } from "./approval-dialog";
+import { useApprovalGate, useCan } from "./approval-gate";
+import { CashMovementDialog } from "./cash-movement-dialog";
+import { CloseShiftDialog } from "./close-shift-dialog";
+import { ReturnDialog } from "./return-dialog";
+import { ShiftReportDialog } from "./shift-report-dialog";
+import type { ShiftReportData } from "../receipt/shift-report-view";
+import type { PermissionKey } from "@/lib/permissions";
 import { CartPanel } from "./cart-panel";
 import { CustomerSheet } from "./customer-sheet";
 import { LineEditorDialog } from "./line-editor";
@@ -63,7 +71,10 @@ type Dialog =
   | "confirmNew"
   | "takeover"
   | "sync"
-  | "cart";
+  | "cart"
+  | "return"
+  | "cash"
+  | "closeShift";
 
 const newCart = (owner: CartOwner) => emptyCart(crypto.randomUUID(), new Date().toISOString(), owner);
 
@@ -115,11 +126,17 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
   const { printer, element: printElement } = useBrowserPrinter();
 
   const priced = useMemo(() => priceCart(cart, pos.pricesIncludeTax), [cart, pos.pricesIncludeTax]);
-  const isCashier = pos.role === "cashier";
+  const can = useCan();
+  const gate = useApprovalGate();
+  const returnScan = useRef<((code: string) => void) | null>(null);
+  // An exchange in progress: the return's credit pays for this cart (both sync as one transaction).
+  const [exchange, setExchange] = useState<ReturnDraft | null>(null);
+  const [xReport, setXReport] = useState<ShiftReportData | null>(null);
+  const credit = exchange ? Math.min(exchange.total, priced.total) : 0;
   const approvalNeeded =
-    isCashier &&
+    pos.role !== "owner" &&
     (!cart.approval || cart.approval.amount < priced.discountTotal) &&
-    needsApproval(priced.discountTotal, priced.subtotal, pos.maxCashierDiscountBp);
+    needsApproval(priced.discountTotal, priced.subtotal, pos.maxDiscountBp);
   const approvers = members.filter((m) => m.role === "owner" || m.role === "manager");
   // Taking over a held cart is signed with a till key (the server checks it at sync).
   const tillApprovers = approvers.filter((m) => m.wrapped);
@@ -201,9 +218,10 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
 
   // While a dialog that takes typed input is open, a scan is swallowed (and removed from the
   // focused field) instead of landing in it, e.g. as a huge cash amount.
-  const busyDialog = ["payment", "approval", "receipt", "confirmNew"].includes(dialog ?? "");
+  const busyDialog = ["payment", "approval", "receipt", "confirmNew", "cash", "closeShift"].includes(dialog ?? "");
   const onScan = useCallback(
     async (code: string) => {
+      if (dialog === "return") return returnScan.current?.(code);
       if (busyDialog) {
         toast.info(t("scanIgnored"));
         return;
@@ -214,7 +232,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
         toast.error(label ? t("unknownPlu", { plu: String(label.plu) }) : t("unknownCode", { code }));
       }
     },
-    [addByCode, busyDialog, scaleFormat, t],
+    [addByCode, busyDialog, dialog, scaleFormat, t],
   );
 
   useBarcodeScanner(onScan, true);
@@ -226,6 +244,93 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
       return true;
     }
     return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Permissions and drawer events (voids, no-sale, reprints, overrides are logged and signed)
+  // ---------------------------------------------------------------------------
+  /** allow → {}, approve → a manager PIN, deny → null (refused, with a message). */
+  async function permit(key: PermissionKey, amount: number, subject: string, description: string): Promise<KindApproval | null | false> {
+    const level = can(key, amount);
+    if (level === "allow") return null;
+    if (level === "deny") {
+      toast.error(tErrors("not_permitted"));
+      return false;
+    }
+    const res = await gate.request({ keys: [key], subject, amount, description });
+    return res?.[key] ?? false;
+  }
+
+  async function logEvent(
+    kind: "void_line" | "void_cart" | "no_sale" | "reprint" | "price_override",
+    amount: number,
+    approval: KindApproval | null,
+    extra: { clientUuid?: string; quantity?: number; variantId?: string; orderClientUuid?: string; detail?: Record<string, unknown> } = {},
+  ) {
+    try {
+      await queueEvent(db, { config, deviceId: till.deviceId, actor, sessionMemberId, kind, amount, approval, ...extra });
+      engine.kick();
+    } catch {
+      toast.error(tErrors("storage_failed"));
+    }
+  }
+
+  /** Removes a line (or part of it): every removal is logged as a void, mis-scans included. */
+  async function voidLine(line: CartLine, newQuantity: number | null) {
+    const removedQty = newQuantity === null ? line.quantity : line.quantity - newQuantity;
+    if (removedQty <= 0) return;
+    const value = newQuantity === null ? lineGross(line) : lineGross(line) - lineGross({ ...line, quantity: newQuantity });
+    const clientUuid = crypto.randomUUID();
+    const approval = await permit("void_line", value, clientUuid, t("voids.lineDescription"));
+    if (approval === false) return;
+    if (newQuantity === null) {
+      const lines = cart.lines;
+      const index = lines.findIndex((l) => l.key === line.key);
+      dispatch({ type: "remove", key: line.key });
+      if (selectedKey === line.key) setSelectedKey(lines[index + 1]?.key ?? lines[index - 1]?.key ?? null);
+    } else dispatch({ type: "setQuantity", key: line.key, quantity: newQuantity });
+    await logEvent("void_line", value, approval, {
+      clientUuid, quantity: removedQty, variantId: line.variant.variantId, orderClientUuid: cart.clientUuid,
+    });
+  }
+
+  function setQuantity(line: CartLine, quantity: number) {
+    if (quantity < line.quantity) return void voidLine(line, quantity);
+    dispatch({ type: "setQuantity", key: line.key, quantity });
+  }
+
+  async function overridePrice(line: CartLine, price: number | null) {
+    if ((line.priceOverride ?? null) === price) return;
+    if (price !== null) {
+      const approval = cart.overrideApproval ?? (await permit("price_override", 0, cart.clientUuid, t("voids.overrideDescription")));
+      if (approval === false) return;
+      if (approval) dispatch({ type: "setOverrideApproval", approval });
+      await logEvent("price_override", Math.abs(lineGross(line) - lineGross({ ...line, priceOverride: price })), approval, {
+        quantity: line.quantity, variantId: line.variant.variantId, orderClientUuid: cart.clientUuid,
+        detail: { catalog_price: line.variant.unitPrice, price },
+      });
+    }
+    dispatch({ type: "setPriceOverride", key: line.key, price });
+  }
+
+  async function noSale() {
+    const clientUuid = crypto.randomUUID();
+    const approval = await permit("no_sale", 0, clientUuid, t("voids.noSaleDescription"));
+    if (approval === false) return;
+    await printer.openDrawer?.();
+    await logEvent("no_sale", 0, approval, { clientUuid });
+    toast.success(t("voids.noSaleLogged"));
+  }
+
+  async function showXReport() {
+    const approval = await permit("view_shift_totals", 0, crypto.randomUUID(), t("voids.xReportDescription"));
+    if (approval === false || !config.shift) return;
+    setXReport({
+      kind: "x", orgName: pos.orgName, storeName: pos.store.name, registerName: pos.register.name,
+      cashierName: members.find((m) => m.memberId === config.shift!.cashierMemberId)?.name ?? config.shift.openedByName,
+      openedAt: config.shift.openedAt, printedAt: new Date().toISOString(), totals: await localShiftTotals(db, config.shift),
+      counted: null, approvedByName: null, pendingApproval: false,
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -279,8 +384,15 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     engine.kick();
   }
 
-  function newOrder(confirmed = false) {
+  async function newOrder(confirmed = false) {
     if (cart.lines.length > 0 && !confirmed) return setDialog("confirmNew");
+    if (cart.lines.length > 0) {
+      const clientUuid = crypto.randomUUID();
+      const approval = await permit("void_cart", priced.total, clientUuid, t("voids.cartDescription"));
+      if (approval === false) return close();
+      await logEvent("void_cart", priced.total, approval, { clientUuid, orderClientUuid: cart.clientUuid, quantity: cart.lines.length });
+    }
+    setExchange(null);
     dispatch({ type: "clear", clientUuid: crypto.randomUUID(), startedAt: new Date().toISOString() });
     setSelectedKey(null);
     close();
@@ -322,17 +434,20 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
   async function completeSale(payments: TenderLine[]) {
     setSubmitting(true);
     let sale: SaleRow;
+    const offline = !navigator.onLine || !engine.state.online;
     try {
-      sale = await queueSale(db, {
-        cart,
-        payments,
-        priced,
-        config,
-        seller: actor,
-        sessionMemberId,
-        deviceId: till.deviceId,
-        offline: !navigator.onLine || !engine.state.online,
-      });
+      if (exchange) {
+        const done = await queueExchange(db, {
+          draft: exchange, cart, payments, priced, config, seller: actor, sessionMemberId, deviceId: till.deviceId, offline,
+        });
+        sale = done.sale;
+        setExchange(null);
+        printReturn(done.ret);
+        const back = done.ret.total - Math.min(done.ret.total, priced.total);
+        if (back > 0) toast.info(t("exchange.giveBack", { amount: formatEgp(back, locale) }), { duration: 10_000 });
+      } else {
+        sale = await queueSale(db, { cart, payments, priced, config, seller: actor, sessionMemberId, deviceId: till.deviceId, offline });
+      }
     } catch {
       // Nothing was recorded (storage full or blocked): the cart and payment dialog stay.
       toast.error(tErrors("storage_failed"));
@@ -348,6 +463,22 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     if (sale.alreadySold) toast.warning(t("alreadySold", { number: sale.receiptNumber }));
     else if (autoPrint) void printer.print(data);
     setSubmitting(false);
+  }
+
+  function printReturn(ret: import("../offline/db").ReturnRow) {
+    void printer.print({
+      kind: "return",
+      data: { orgName: pos.orgName, storeName: pos.store.name, storePhone: pos.store.phone, registerName: pos.register.name, ret },
+    });
+  }
+
+  /** Reprinting a past receipt is a permission of its own, and logged. */
+  async function reprint(data: ReceiptData) {
+    const clientUuid = crypto.randomUUID();
+    const approval = await permit("reprint", 0, clientUuid, t("voids.reprintDescription"));
+    if (approval === false) return;
+    void printer.print(data);
+    await logEvent("reprint", 0, approval, { clientUuid, detail: { receipt_number: data.receiptNumber } });
   }
 
   async function openReceipt(clientUuid: string) {
@@ -409,7 +540,10 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
           return void park();
         case "F8":
           e.preventDefault();
-          return newOrder();
+          return void newOrder();
+        case "F7":
+          e.preventDefault();
+          return setDialog("return");
         case "F9":
           e.preventDefault();
           return pay();
@@ -434,14 +568,10 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
             dispatch({ type: "setQuantity", key: selected.key, quantity: selected.quantity + 1 });
           return;
         case "-":
-          if (selected?.variant.sellBy === "unit" && !selected.scale && selected.quantity > 1)
-            dispatch({ type: "setQuantity", key: selected.key, quantity: selected.quantity - 1 });
+          if (selected?.variant.sellBy === "unit" && !selected.scale && selected.quantity > 1) setQuantity(selected, selected.quantity - 1);
           return;
         case "Delete":
-          if (selected) {
-            dispatch({ type: "remove", key: selected.key });
-            setSelectedKey(lines[index + 1]?.key ?? lines[index - 1]?.key ?? null);
-          }
+          if (selected) void voidLine(selected, null);
           return;
         case "Enter":
           if (selected) {
@@ -475,14 +605,17 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
       }}
       onStep={(key, delta) => {
         const line = cart.lines.find((l) => l.key === key);
-        if (line) dispatch({ type: "setQuantity", key, quantity: line.quantity + delta });
+        if (line) setQuantity(line, line.quantity + delta);
       }}
-      onRemove={(key) => dispatch({ type: "remove", key })}
+      onRemove={(key) => {
+        const line = cart.lines.find((l) => l.key === key);
+        if (line) void voidLine(line, null);
+      }}
       onOrderDiscount={() => setDialog("orderDiscount")}
       onCustomer={() => setDialog("customer")}
       onPark={park}
       onParked={() => setDialog("parked")}
-      onNew={() => newOrder()}
+      onNew={() => void newOrder()}
       onPay={pay}
     />
   );
@@ -494,6 +627,11 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
         onSync={() => setDialog("sync")}
         onLock={till.lock}
         onReceipts={() => setDialog("receipts")}
+        onReturn={() => setDialog("return")}
+        onCash={() => setDialog("cash")}
+        onNoSale={() => void noSale()}
+        onXReport={() => void showXReport()}
+        onCloseShift={() => setDialog("closeShift")}
         onHelp={() => setDialog("help")}
         autoPrint={autoPrint}
         onAutoPrint={(v) => {
@@ -502,6 +640,16 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
         }}
       />
 
+      {exchange && (
+        <div role="status" className="flex items-center gap-3 border-b bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+          <span className="flex-1">
+            {t("exchange.banner", { number: exchange.originalReceiptNumber ?? t("exchange.noReceipt"), amount: formatEgp(exchange.total, locale) })}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => setExchange(null)}>
+            {t("exchange.cancel")}
+          </Button>
+        </div>
+      )}
       <main className="grid min-h-0 flex-1 gap-3 p-3 lg:grid-cols-[minmax(22rem,38%)_1fr]">
         <div className="hidden min-h-0 flex-col lg:flex">{cartPanel}</div>
         <ProductGrid
@@ -545,15 +693,20 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
       />
       <LineEditorDialog
         line={dialog === "line" ? editingLine : null}
+        canOverride={can("price_override") !== "deny"}
         onClose={close}
-        onSave={(key, edit) => {
-          if (edit.quantity !== undefined) dispatch({ type: "setQuantity", key, quantity: edit.quantity });
-          dispatch({ type: "setLineDiscount", key, discount: edit.discount });
+        onSave={async (key, edit) => {
+          const line = cart.lines.find((l) => l.key === key);
           close();
+          if (!line) return;
+          if (edit.quantity !== undefined && edit.quantity !== line.quantity) setQuantity(line, edit.quantity);
+          dispatch({ type: "setLineDiscount", key, discount: edit.discount });
+          if (edit.price !== undefined) await overridePrice(line, edit.price);
         }}
         onRemove={(key) => {
-          dispatch({ type: "remove", key });
+          const line = cart.lines.find((l) => l.key === key);
           close();
+          if (line) void voidLine(line, null);
         }}
       />
       <OrderDiscountDialog
@@ -603,7 +756,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
       />
       <PaymentDialog
         open={dialog === "payment"}
-        total={priced.total}
+        total={priced.total - credit}
         submitting={submitting}
         onClose={close}
         onComplete={completeSale}
@@ -631,7 +784,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
       <ReceiptDialog
         receipt={dialog === "receipt" ? (receipt?.data ?? null) : null}
         changeDue={receipt?.afterSale ? receipt.changeDue : undefined}
-        onPrint={(data) => void printer.print(data)}
+        onPrint={(data) => (receipt?.afterSale ? void printer.print(data) : void reprint(data))}
         onClose={() => {
           close();
           gridRef.current?.focusSearch();
@@ -639,6 +792,38 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
         closeLabel={receipt?.afterSale ? t("newOrder") : t("close")}
       />
       <ShortcutsHelp open={dialog === "help"} onClose={close} />
+      <ReturnDialog
+        open={dialog === "return"}
+        scanRef={returnScan}
+        onClose={close}
+        onReturned={(ret) => {
+          close();
+          printReturn(ret);
+          toast.success(t("returnsDone", { amount: formatEgp(ret.total, locale) }));
+        }}
+        onExchange={(draft) => {
+          close();
+          setExchange(draft);
+          toast.info(t("exchange.started"));
+          gridRef.current?.focusSearch();
+        }}
+      />
+      <CashMovementDialog open={dialog === "cash"} onClose={close} />
+      <CloseShiftDialog
+        open={dialog === "closeShift"}
+        cashierName={members.find((m) => m.memberId === config.shift?.cashierMemberId)?.name ?? pos.shift.openedByName}
+        onClose={close}
+        onClosed={(row, totals) =>
+          till.onShiftClosed({
+            kind: "z", orgName: pos.orgName, storeName: pos.store.name, registerName: pos.register.name,
+            cashierName: members.find((m) => m.memberId === row.cashierMemberId)?.name ?? pos.shift.openedByName,
+            openedAt: row.openedAt, printedAt: row.closedAt, totals, counted: row.counted,
+            approvedByName: row.approvedByName, pendingApproval: row.pendingApproval,
+          })
+        }
+      />
+      <ShiftReportDialog data={xReport} onClose={() => setXReport(null)} onPrint={(d) => void printer.print({ kind: "shift", data: d })} />
+      {gate.element}
       <AlertDialog open={dialog === "confirmNew"} onOpenChange={(o) => !o && close()}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -650,7 +835,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
             <Button variant="outline" onClick={() => { void park(); close(); }}>
               {t("park")}
             </Button>
-            <AlertDialogAction variant="destructive" onClick={() => newOrder(true)}>
+            <AlertDialogAction variant="destructive" onClick={() => void newOrder(true)}>
               {t("confirmNew.discard")}
             </AlertDialogAction>
           </AlertDialogFooter>

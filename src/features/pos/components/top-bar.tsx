@@ -2,8 +2,24 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowRightIcon, KeyboardIcon, LockIcon, PrinterIcon, ReceiptTextIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  BanknoteIcon,
+  KeyboardIcon,
+  LockIcon,
+  PrinterIcon,
+  ReceiptTextIcon,
+  SettingsIcon,
+  Undo2Icon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { LocaleSwitcher } from "@/components/layout/locale-switcher";
@@ -21,9 +37,19 @@ export function PosTopBar({
   onAutoPrint,
   onSync,
   onLock,
+  onReturn,
+  onCash,
+  onNoSale,
+  onXReport,
+  onCloseShift,
 }: {
   pos: PosContext;
   onReceipts: () => void;
+  onReturn: () => void;
+  onCash: () => void;
+  onNoSale: () => void;
+  onXReport: () => void;
+  onCloseShift: () => void;
   onHelp: () => void;
   autoPrint: boolean;
   onAutoPrint: (value: boolean) => void;
@@ -64,6 +90,27 @@ export function PosTopBar({
         <span className="max-lg:sr-only">{t("autoPrint")}</span>
         <Switch checked={autoPrint} onCheckedChange={onAutoPrint} aria-label={t("autoPrint")} />
       </label>
+      <Button variant="ghost" size="sm" onClick={onReturn}>
+        <Undo2Icon className="rtl:-scale-x-100" />
+        <span className="max-md:sr-only">{t("returns.button")}</span>
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm">
+            <BanknoteIcon />
+            <span className="max-md:sr-only">{t("drawer.menu")}</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={onXReport}>{t("drawer.xReport")}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={onCash}>{t("drawer.cash")}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={onNoSale}>{t("drawer.noSale")}</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={onCloseShift}>
+            {t("drawer.closeShift")}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Button variant="ghost" size="sm" onClick={onReceipts}>
         <ReceiptTextIcon />
         <span className="max-md:sr-only">{t("receipts.title")}</span>
@@ -87,6 +134,7 @@ const SHORTCUTS = [
   ["F9", "pay"],
   ["F4", "park"],
   ["F8", "new"],
+  ["F7", "return"],
   ["↑ ↓", "select"],
   ["+ −", "quantity"],
   ["Enter", "edit"],

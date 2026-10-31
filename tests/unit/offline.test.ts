@@ -36,11 +36,14 @@ function pullAnswer(patch: Partial<PullAnswer> = {}): PullAnswer {
     customers: [],
     stock: [{ variant_id: "v1", on_hand: 10 }],
     held: [],
-    org: { id: "org", name: "Org", max_cashier_discount_bp: 1000, prices_include_tax: true, sync_alert_hours: 4, max_offline_approval_bp: 2000, max_offline_approval_amount: 50000 },
+    org: { id: "org", name: "Org", prices_include_tax: true, sync_alert_hours: 4, max_offline_approval_bp: 2000, max_offline_approval_amount: 50000, shift_variance_threshold: 2000, return_window_days: 14 },
+    permissions: [],
+    returned: [],
+    last_return_seq: 0,
     store: { id: "store", name: "Maadi", code: "MAADI", phone: null, address: null, receipt_header: null, receipt_footer: null, scale_barcode: { prefixes: ["20", "21", "22", "23", "24", "25", "26", "27", "28"], plu_length: 5, value: "weight" }, is_active: true },
     register: { id: REGISTER, name: "R1", code: "R1", is_active: true },
     last_seq: 122,
-    shift: { id: "shift-1", opened_at: "2026-10-30T08:00:00Z", opened_by_name: "Mona" },
+    shift: { id: "shift-1", opened_at: "2026-10-30T08:00:00Z", opened_by_name: "Mona", cashier_member_id: ME.memberId, opening_cash: 0 },
     device: null,
     members: [{ member_id: ME.memberId, user_id: ME.userId, name: "Mona", role: "cashier", key_id: null, wrapped: null }],
     till_keys: [],
@@ -285,7 +288,7 @@ describe("sync engine", () => {
     await engine.run();
     expect(await db.sales.get(bad.clientUuid)).toMatchObject({ syncStatus: "failed" });
     expect(await db.sales.get(good.clientUuid)).toMatchObject({ syncStatus: "done" });
-    expect(t.reportFailure).toHaveBeenCalledWith(expect.objectContaining({ client_uuid: bad.clientUuid }), "price_unknown", null);
+    expect(t.reportFailure).toHaveBeenCalledWith(expect.objectContaining({ client_uuid: bad.clientUuid }), "price_unknown", null, "sale");
 
     // A manager fixed it on the server: the till's retry is answered as a replay.
     t.answer(ok({ order_id: "o", receipt_number: bad.receiptNumber, replayed: true }));
@@ -310,7 +313,7 @@ describe("sync engine", () => {
   it("moves queued sales onto the shift the server already had open", async () => {
     const t = fakeTransport();
     await db.config.put({ ...config, shift: null });
-    await queueOpenShift(db, REGISTER, 0, "Mona");
+    await queueOpenShift(db, REGISTER, 0, { memberId: ME.memberId, userId: ME.userId, name: "Mona" }, ME.memberId);
     config = (await db.config.get("register"))!;
     const localShift = config.shift!.id;
     await sell(await cartWith([{ id: "v1", qty: 1 }]));
@@ -369,7 +372,7 @@ describe("sync engine", () => {
   it("asks for a new shift when the server refuses one, and rescues the sales queued on it", async () => {
     const t = fakeTransport();
     await db.config.put({ ...config, shift: null });
-    await queueOpenShift(db, REGISTER, 0, "Mona");
+    await queueOpenShift(db, REGISTER, 0, { memberId: ME.memberId, userId: ME.userId, name: "Mona" }, ME.memberId);
     config = (await db.config.get("register"))!;
     const deadShift = config.shift!.id;
     const sale = await sell(await cartWith([{ id: "v1", qty: 1 }]));
@@ -381,7 +384,7 @@ describe("sync engine", () => {
     expect((await db.config.get("register"))!.shift).toBeNull();
     expect(await db.sales.get(sale.clientUuid)).toMatchObject({ syncStatus: "failed" });
 
-    await queueOpenShift(db, REGISTER, 0, "Mona");
+    await queueOpenShift(db, REGISTER, 0, { memberId: ME.memberId, userId: ME.userId, name: "Mona" }, ME.memberId);
     t.openShift.mockResolvedValueOnce(ok("server-shift"));
     await engine.run();
     expect(t.sent.at(-1)).toMatchObject({ client_uuid: sale.clientUuid, shift_id: "server-shift" });
@@ -392,7 +395,7 @@ describe("sync engine", () => {
   it("also moves those sales onto a shift the server already had open", async () => {
     const t = fakeTransport();
     await db.config.put({ ...config, shift: null });
-    await queueOpenShift(db, REGISTER, 0, "Mona");
+    await queueOpenShift(db, REGISTER, 0, { memberId: ME.memberId, userId: ME.userId, name: "Mona" }, ME.memberId);
     config = (await db.config.get("register"))!;
     const sale = await sell(await cartWith([{ id: "v1", qty: 1 }]));
     t.openShift.mockResolvedValueOnce({ ok: false, kind: "permanent", hint: "register_unavailable", detail: null });
