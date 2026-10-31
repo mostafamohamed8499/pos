@@ -118,8 +118,7 @@ function CloseShiftForm({
 
   async function close() {
     if (!system || counted === null) return;
-    const variance = counted - system.expected;
-    if (!varianceNeedsApproval(variance, config.org.shiftVarianceThreshold)) return submit(null, false);
+    const variance = counted - system.expected;    if (!varianceNeedsApproval(variance, config.org.shiftVarianceThreshold)) return submit(null, false);
     // Never say by how much: count again first, then a manager decides.
     setStep("mismatch");
   }

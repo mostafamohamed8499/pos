@@ -131,7 +131,7 @@ export default async function ShiftPage({ params }: PageProps<"/shifts/[id]">) {
             <span>{t("system")}</span>
             <span>{t("terminal")}</span>
           </div>
-          {Object.keys(tt.sales_by_method).map((m) => (
+          {Object.keys(tt.sales_by_method).filter((m) => m !== "cash" && m !== "exchange").map((m) => (
             <div key={m} className="grid grid-cols-3 gap-2">
               <span>{tPay(m as "cash")}</span>
               <span>{formatEgp((tt.sales_by_method[m] ?? 0) - (tt.refunds_by_method[m] ?? 0), locale)}</span>

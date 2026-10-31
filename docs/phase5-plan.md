@@ -1,6 +1,18 @@
 # Phase 5 — Shifts, cash, returns, permissions
 
-Status: **Approved (2026-10-29).**
+Status: **Approved (2026-10-29) and implemented (2026-10-31).** Deviations from this plan:
+- Return lines name the sale's line by its number (`line`) as well as by `order_item_id`: a till returning a sale it
+  hasn't synced never knew the server's ids.
+- The shift close signature covers the register, not the shift id (the till re-points queued rows at the server's
+  shift, as for sales).
+- An exchange carries two signatures (its return and its sale), not one over both digests.
+- A drawer counted by another cashier (the owner left) is recorded and flagged `closed_by_other`, not refused.
+- Drawer events are one outbox row each, not batched (a refused event can't hold others back).
+- Approval kinds are the permission keys themselves (plus `discount`, `variance`).
+- No printed slip for cash movements; no Z sequence number (the Z-report shows the shift's dates).
+- X-report with `view_shift_totals = approve` asks a manager on the till; nothing is recorded on the server for it.
+- Handover is not in the Playwright run (pgTAP covers the drawer rules); the e2e run covers offline return,
+  exchange and a pending blind count.
 
 
 ## Context
