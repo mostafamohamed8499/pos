@@ -247,14 +247,14 @@ isOneToOne: false
                   ]
                 },"invitations": {
                   Row: {
-                    "accepted_at": string | null,"accepted_by": string | null,"created_at": string,"email": string,"expires_at": string,"id": string,"invited_by": string,"last_sent_at": string,"org_id": string,"revoked_at": string | null,"revoked_by": string | null,"role": Database["public"]['Enums']["org_role"],"sent_count": number,"status": string,"token_hash": string,"updated_at": string
+                    "accepted_at": string | null,"accepted_by": string | null,"created_at": string,"email": string,"expires_at": string,"id": string,"invited_by": string,"last_sent_at": string,"org_id": string,"revoked_at": string | null,"revoked_by": string | null,"role": Database["public"]['Enums']["org_role"],"sent_count": number,"status": string,"token_hash": string,"updated_at": string,"verify_hash": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"email": string,"expires_at": string,"id"?: string,"invited_by"?: string,"last_sent_at"?: string,"org_id": string,"revoked_at"?: string | null,"revoked_by"?: string | null,"role": Database["public"]['Enums']["org_role"],"sent_count"?: number,"status"?: string,"token_hash": string,"updated_at"?: string
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"email": string,"expires_at": string,"id"?: string,"invited_by"?: string,"last_sent_at"?: string,"org_id": string,"revoked_at"?: string | null,"revoked_by"?: string | null,"role": Database["public"]['Enums']["org_role"],"sent_count"?: number,"status"?: string,"token_hash": string,"updated_at"?: string,"verify_hash"?: string | null
                   }
                   Update: {
-                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"email"?: string,"expires_at"?: string,"id"?: string,"invited_by"?: string,"last_sent_at"?: string,"org_id"?: string,"revoked_at"?: string | null,"revoked_by"?: string | null,"role"?: Database["public"]['Enums']["org_role"],"sent_count"?: number,"status"?: string,"token_hash"?: string,"updated_at"?: string
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"email"?: string,"expires_at"?: string,"id"?: string,"invited_by"?: string,"last_sent_at"?: string,"org_id"?: string,"revoked_at"?: string | null,"revoked_by"?: string | null,"role"?: Database["public"]['Enums']["org_role"],"sent_count"?: number,"status"?: string,"token_hash"?: string,"updated_at"?: string,"verify_hash"?: string | null
                   }
                   Relationships: [
                     {
@@ -423,17 +423,23 @@ isOneToOne: false
                   ]
                 },"organizations": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"currency": string,"default_locale": string,"id": string,"max_offline_approval_amount": number,"max_offline_approval_bp": number,"name": string,"prices_include_tax": boolean,"return_window_days": number,"settings": NonNullable<Json>,"shift_variance_threshold": number,"slug": string,"sync_alert_hours": number,"timezone": string,"updated_at": string
+                    "created_at": string,"created_by": string | null,"currency": string,"default_locale": string,"id": string,"max_offline_approval_amount": number,"max_offline_approval_bp": number,"name": string,"prices_include_tax": boolean,"primary_owner_member_id": string | null,"return_window_days": number,"settings": NonNullable<Json>,"shift_variance_threshold": number,"slug": string,"sync_alert_hours": number,"timezone": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_offline_approval_amount"?: number,"max_offline_approval_bp"?: number,"name": string,"prices_include_tax"?: boolean,"return_window_days"?: number,"settings"?: NonNullable<Json>,"shift_variance_threshold"?: number,"slug": string,"sync_alert_hours"?: number,"timezone"?: string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_offline_approval_amount"?: number,"max_offline_approval_bp"?: number,"name": string,"prices_include_tax"?: boolean,"primary_owner_member_id"?: string | null,"return_window_days"?: number,"settings"?: NonNullable<Json>,"shift_variance_threshold"?: number,"slug": string,"sync_alert_hours"?: number,"timezone"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_offline_approval_amount"?: number,"max_offline_approval_bp"?: number,"name"?: string,"prices_include_tax"?: boolean,"return_window_days"?: number,"settings"?: NonNullable<Json>,"shift_variance_threshold"?: number,"slug"?: string,"sync_alert_hours"?: number,"timezone"?: string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"currency"?: string,"default_locale"?: string,"id"?: string,"max_offline_approval_amount"?: number,"max_offline_approval_bp"?: number,"name"?: string,"prices_include_tax"?: boolean,"primary_owner_member_id"?: string | null,"return_window_days"?: number,"settings"?: NonNullable<Json>,"shift_variance_threshold"?: number,"slug"?: string,"sync_alert_hours"?: number,"timezone"?: string,"updated_at"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "organizations_primary_owner_fk"
+      columns: ["primary_owner_member_id","id"]
+isOneToOne: false
+      referencedRelation: "org_members"
+      referencedColumns: ["id","org_id"]
+    }
                   ]
                 },"pairing_codes": {
                   Row: {
@@ -994,6 +1000,9 @@ isOneToOne: false
             "accept_invitation":
 { Args: { "p_token": string }; Returns: Json
                            },
+"accept_invitation_new_account":
+{ Args: { "p_token": string,"p_user_id": string,"p_verify": string }; Returns: Json
+                           },
 "add_staff":
 { Args: { "p_name": string,"p_org_id": string,"p_phone": string,"p_pin": string,"p_role": Database["public"]['Enums']["org_role"],"p_secret": string,"p_store_ids": (string)[],"p_user_id": string,"p_wrapped": Json }; Returns: string
                            },
@@ -1019,6 +1028,11 @@ isOneToOne: false
 "change_pin_on_till":
 { Args: { "p_device_id": string,"p_member_id": string,"p_new_pin": string,"p_old_pin": string,"p_register_id": string,"p_secret": string,"p_wrapped": Json }; Returns: Json
                            },
+"claim_pending_emails":
+{ Args: { "p_limit"?: number }; Returns: {
+              "data": Json,"id": string,"kind": string,"org_name": string,"to_email": string
+            }[]
+                           },
 "claim_register":
 { Args: { "p_device_id": string,"p_force"?: boolean,"p_register_id": string }; Returns: Json
                            },
@@ -1035,7 +1049,7 @@ isOneToOne: false
 { Args: { "p": Json }; Returns: Json
                            },
 "create_invitation":
-{ Args: { "p_email": string,"p_org_id": string,"p_role": Database["public"]['Enums']["org_role"],"p_store_ids": (string)[] }; Returns: Json
+{ Args: { "p_email": string,"p_org_id": string,"p_pin"?: string,"p_role": Database["public"]['Enums']["org_role"],"p_store_ids": (string)[] }; Returns: Json
                            },
 "create_organization":
 { Args: { "p_locale"?: string,"p_org_name": string,"p_store_address"?: string,"p_store_name": string,"p_store_phone"?: string }; Returns: string
@@ -1055,17 +1069,26 @@ isOneToOne: false
 "import_products":
 { Args: { "p_rows": Json,"p_store_id": string }; Returns: Json
                            },
+"invitation_lookup":
+{ Args: { "p_token": string,"p_verify": string }; Returns: Json
+                           },
 "loss_prevention_events":
 { Args: { "p_from": string,"p_kind"?: string,"p_member_id"?: string,"p_org_id": string,"p_page"?: number,"p_register_id"?: string,"p_store_id"?: string,"p_to": string }; Returns: Json
                            },
 "loss_prevention_summary":
 { Args: { "p_from": string,"p_org_id": string,"p_register_id"?: string,"p_store_id"?: string,"p_to": string }; Returns: Json
                            },
+"mark_email_sent":
+{ Args: { "p_error"?: string,"p_id": string }; Returns: undefined
+                           },
 "my_access_removed":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "my_offline_key_status":
 { Args: { "p_org_id": string }; Returns: Json
+                           },
+"new_invitation_verification":
+{ Args: { "p_token": string }; Returns: Json
                            },
 "open_shift":
 { Args: { "p_actor"?: Json,"p_client_uuid"?: string,"p_opening_cash": number,"p_register_id": string,"p_shift_id"?: string }; Returns: string
@@ -1164,14 +1187,14 @@ isOneToOne: false
 { Args: { "p_org_id": string,"p_pin": string,"p_secret": string,"p_wrapped": Json }; Returns: string
                            },
 "set_staff_status":
-{ Args: { "p_active": boolean,"p_member_id": string }; Returns: undefined
+{ Args: { "p_active": boolean,"p_member_id": string,"p_pin"?: string }; Returns: Json
                            },
 "shift_report":
 { Args: { "p_shift_id": string }; Returns: Json
                            },
 "staff_list":
 { Args: { "p_org_id": string }; Returns: {
-              "created_at": string,"deactivated_at": string,"email": string,"has_pin": boolean,"login": string,"member_id": string,"must_change": boolean,"name": string,"phone": string,"role": Database["public"]['Enums']["org_role"],"status": Database["public"]['Enums']["member_status"],"store_ids": (string)[],"user_id": string
+              "created_at": string,"deactivated_at": string,"email": string,"has_pin": boolean,"is_primary": boolean,"login": string,"member_id": string,"must_change": boolean,"name": string,"phone": string,"role": Database["public"]['Enums']["org_role"],"status": Database["public"]['Enums']["member_status"],"store_ids": (string)[],"user_id": string
             }[]
                            },
 "store_devices":
@@ -1189,7 +1212,7 @@ isOneToOne: false
 { Args: { "p_action": string,"p_req": Json }; Returns: Json
                            },
 "update_staff":
-{ Args: { "p_member_id": string,"p_name": string,"p_phone": string,"p_role": Database["public"]['Enums']["org_role"],"p_store_ids": (string)[] }; Returns: undefined
+{ Args: { "p_member_id": string,"p_name": string,"p_phone": string,"p_pin"?: string,"p_role": Database["public"]['Enums']["org_role"],"p_store_ids": (string)[] }; Returns: Json
                            },
 "variant_movements":
 { Args: { "p_before_seq"?: number,"p_limit"?: number,"p_store_id": string,"p_variant_id": string }; Returns: {

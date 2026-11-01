@@ -1215,9 +1215,18 @@
       "no_pin": "Set your PIN in POS settings first.",
       "pending": "This till still has unsynced sales.",
       "validation": "Check the highlighted fields.",
-      "previous_device_pending": "The till this replaces still has unsynced sales. Let it sync, or unpair it first."
+      "previous_device_pending": "The till this replaces still has unsynced sales. Let it sync, or unpair it first.",
+      "primary_owner": "The primary owner can only change by an ownership transfer.",
+      "pin_required": "Enter your PIN to change another owner.",
+      "too_many_invitations": "Too many invitations today. Try again tomorrow."
     },
-    "listSeparator": ", "
+    "listSeparator": ", ",
+    "primaryOwner": "Primary owner",
+    "yourPin": "Your PIN",
+    "demoteOwnerHint": "Changing another owner needs your PIN. They will be told by email.",
+    "deactivateOwnerHint": "Removing another owner needs your PIN. They will be told by email.",
+    "reactivateOwnerHint": "Giving owner rights back needs your PIN. The primary owner will be told by email.",
+    "inviteOwnerHint": "Inviting an owner needs your PIN."
   },
   "registers": {
     "title": "Registers · {store}",
@@ -1296,9 +1305,20 @@
       "password": "The password must be at least 8 characters.",
       "unexpected": "Something went wrong. Please try again.",
       "invitation_reauth": "For your safety, open this invitation from the link in your email.",
-      "password_not_set": "You joined, but the password wasn't saved. Set it again from your account."
+      "password_not_set": "You joined, but the password wasn't saved. Set it again from your account.",
+      "name": "Enter your name (at least 2 characters).",
+      "has_account": "This email already has an account. Sign in to accept.",
+      "too_soon": "Wait a minute before asking again.",
+      "too_many_emails": "Too many emails for this invitation. Ask the owner to resend it."
     },
     "emailMe": "Email me a sign-in link",
-    "emailSent": "Sent. Open the link from your email."
+    "emailSent": "Sent. Open the link from your email.",
+    "email": "Email",
+    "name": "Your name",
+    "newPasswordHint": "At least 8 characters. Your account is created when you accept.",
+    "createAndAccept": "Create my account and join",
+    "existingAccount": "{email} already has an account. Sign in to accept: we can email you a sign-in link.",
+    "openFromEmail": "To accept, open this invitation from the email sent to {email}.",
+    "emailMeInvitation": "Email me the invitation link"
   }
 }
