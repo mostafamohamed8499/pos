@@ -217,6 +217,7 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
     deviceId,
     members,
     sessionMemberId,
+    isDevice: session.isDevice ?? false,
     actor: { memberId: actor.memberId, userId: actor.userId, name: actor.name, role: actor.role },
     lock,
     onShiftClosed,

@@ -37,6 +37,9 @@ drop policy member_stores_delete on public.member_stores;
 
 -- A PIN set by someone else (initial PIN, reset) must be replaced by its owner before use.
 alter table public.member_pins add column must_change boolean not null default false;
+-- Its key is provisional: it unlocks the till (to reach the PIN change) but never signs anything,
+-- so whoever set the PIN (and made the key in their browser) can't act as that member.
+alter table private.member_keys add column provisional boolean not null default false;
 grant select (must_change) on public.member_pins to authenticated;
 
 -- The device member a till was paired with (set only by the pairing RPCs).
@@ -312,6 +315,20 @@ begin
 end;
 $$;
 
+-- A paired device works only on its own register (true for anyone else).
+create function private.device_may_use(p_register_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select not exists (
+    select 1 from public.org_members m join public.registers r on r.org_id = m.org_id
+    where r.id = p_register_id and m.user_id = auth.uid() and m.kind = 'device' and m.status = 'active'
+      and r.paired_member_id is distinct from m.id);
+$$;
+
 create function private.member_store_ids(p_member_id uuid)
 returns uuid[]
 language sql
@@ -424,8 +441,8 @@ begin
     set pin_hash = excluded.pin_hash, pin_length = 6, must_change = excluded.must_change,
         failed_attempts = 0, locked_until = null;
   update private.member_keys set revoked_at = now() where member_id = p_member.id and revoked_at is null;
-  insert into private.member_keys (org_id, member_id, user_id, role, secret, wrapped)
-  values (p_member.org_id, p_member.id, p_member.user_id, p_member.role, v_key.o_secret, v_key.o_wrapped)
+  insert into private.member_keys (org_id, member_id, user_id, role, secret, wrapped, provisional)
+  values (p_member.org_id, p_member.id, p_member.user_id, p_member.role, v_key.o_secret, v_key.o_wrapped, p_must_change)
   returning key_id into v_key_id;
   return v_key_id;
 end;
@@ -534,6 +551,7 @@ declare
   v_actor public.org_members%rowtype;
   v_old_stores uuid[];
   v_stores uuid[];
+  v_old_profile jsonb;
 begin
   select * into v_target from public.org_members m where m.id = p_member_id for update;
   if not found then
@@ -554,16 +572,22 @@ begin
     raise exception 'Invalid request' using errcode = '22023', hint = 'invalid_payload';
   end if;
 
+  select case when v_target.login = 'pin' then jsonb_build_object('name', p.full_name, 'phone', p.phone) else '{}' end
+    into v_old_profile from public.profiles p where p.id = v_target.user_id;
   if p_role <> v_target.role then
     update public.org_members set role = p_role where id = v_target.id;
+    -- Their keys were revoked with the role: the next till they open asks for a new PIN (current one checked).
+    update public.member_pins set must_change = true where member_id = v_target.id;
   end if;
   perform private.replace_member_stores(v_target, v_stores);
   if v_target.login = 'pin' then
     update public.profiles set full_name = btrim(p_name), phone = nullif(btrim(p_phone), '') where id = v_target.user_id;
   end if;
   perform private.staff_audit(v_target.org_id, 'member.update', 'org_members', v_target.id,
-    jsonb_build_object('role', v_target.role, 'store_ids', to_jsonb(v_old_stores)),
-    jsonb_build_object('role', p_role, 'store_ids', to_jsonb(v_stores)));
+    jsonb_build_object('role', v_target.role, 'store_ids', to_jsonb(v_old_stores)) || v_old_profile,
+    jsonb_build_object('role', p_role, 'store_ids', to_jsonb(v_stores))
+      || case when v_target.login = 'pin'
+              then jsonb_build_object('name', btrim(p_name), 'phone', nullif(btrim(p_phone), '')) else '{}' end);
 end;
 $$;
 
@@ -598,6 +622,10 @@ begin
       deactivated_at = case when p_active then null else now() end,
       deactivated_by = case when p_active then null else auth.uid() end
   where id = v_target.id;
+  -- Keys were revoked with the status: a returning member sets a new PIN at their next till (current one checked).
+  if p_active then
+    update public.member_pins set must_change = true where member_id = v_target.id;
+  end if;
   perform private.staff_audit(v_target.org_id, case when p_active then 'member.reactivate' else 'member.deactivate' end,
     'org_members', v_target.id, jsonb_build_object('status', v_target.status),
     jsonb_build_object('status', case when p_active then 'active' else 'disabled' end));
@@ -621,7 +649,8 @@ begin
     raise exception 'Not allowed' using errcode = '42501', hint = 'not_allowed';
   end if;
   v_actor := private.staff_actor(v_target.org_id);
-  if v_target.kind <> 'person' or v_target.status <> 'active' or v_target.id = v_actor.id
+  -- An owner's PIN (it confirms a transfer) is only ever set by that owner.
+  if v_target.kind <> 'person' or v_target.status <> 'active' or v_target.id = v_actor.id or v_target.role = 'owner'
      or not private.can_manage(v_actor, v_target.role, private.member_store_ids(v_target.id)) then
     raise exception 'Not allowed' using errcode = '42501', hint = 'not_allowed';
   end if;
@@ -652,11 +681,12 @@ declare
 begin
   select r.* into v_register from public.registers r
   where r.id = p_register_id and r.is_active and r.store_id in (select private.user_store_ids());
-  if not found then
+  if not found or not private.device_may_use(p_register_id) then
     raise exception 'Register not available' using errcode = '42501', hint = 'register_unavailable';
   end if;
+  -- Only from the till this session claimed.
   if not exists (select 1 from public.register_devices d where d.register_id = p_register_id
-                 and d.device_id = p_device_id and d.released_at is null) then
+                 and d.device_id = p_device_id and d.released_at is null and d.claimed_by = auth.uid()) then
     raise exception 'Unknown device' using errcode = '42501', hint = 'unknown_device';
   end if;
   select * into v_member from public.org_members m
@@ -666,8 +696,15 @@ begin
   end if;
   perform private.assert_pin_strength(p_new_pin);
 
+  -- Same per-caller cap as every server PIN check (check_approver_pin).
+  perform pg_advisory_xact_lock(hashtextextended('pin_attempts:' || auth.uid()::text, 0));
+  if (select count(*) from public.audit_log a
+      where a.actor_id = auth.uid() and a.action = 'pin.failed' and a.created_at > now() - interval '1 hour') >= 10 then
+    return jsonb_build_object('ok', false, 'reason', 'too_many_attempts');
+  end if;
+  -- Only a PIN someone else set (anyone else changes their own PIN signed in, with set_my_pin).
   select * into v_pin from public.member_pins where member_id = v_member.id for update;
-  if not found then
+  if not found or not v_pin.must_change then
     return jsonb_build_object('ok', false, 'reason', 'no_pin');
   end if;
   if v_pin.locked_until is not null and v_pin.locked_until > now() then
@@ -695,8 +732,8 @@ begin
 
   v_key_id := private.store_member_pin(v_member, p_new_pin, p_secret, p_wrapped, false);
   insert into public.audit_log (org_id, actor_id, action, entity, entity_id, new_data)
-  values (v_member.org_id, v_member.user_id, 'member.pin_change', 'org_members', v_member.id,
-          jsonb_build_object('register_id', p_register_id));
+  values (v_member.org_id, auth.uid(), 'member.pin_change', 'org_members', v_member.id,
+          jsonb_build_object('register_id', p_register_id, 'member_id', v_member.id));
   return jsonb_build_object('ok', true, 'key_id', v_key_id);
 end;
 $$;
@@ -845,7 +882,7 @@ begin
   delete from private.pairing_failures where failed_at < now() - interval '1 day';
   if (select count(*) from private.pairing_failures f where f.client_key = v_key
       and f.failed_at > now() - interval '10 minutes') >= 10
-     or (select count(*) from private.pairing_failures f where f.failed_at > now() - interval '10 minutes') >= 300 then
+     or (select count(*) from private.pairing_failures f where f.failed_at > now() - interval '10 minutes') >= 5000 then
     return jsonb_build_object('ok', false, 'reason', 'try_later');
   end if;
 
@@ -882,6 +919,19 @@ begin
       insert into private.pairing_failures (client_key) values (v_key);
       return jsonb_build_object('ok', false, 'reason', 'pairing_code_invalid');
     end if;
+    -- The device it replaces stops working, unless it still holds sales the server doesn't have
+    -- (then an owner/manager unpairs it on purpose first). The code stays usable meanwhile.
+    if v_register.paired_member_id is not null then
+      select * into v_member from public.org_members m where m.id = v_register.paired_member_id;
+      if v_member.status = 'active' then
+        if (select coalesce(sum(d.pending_count + d.failed_count), 0) from public.register_devices d
+            where d.claimed_by = v_member.user_id) > 0 then
+          return jsonb_build_object('ok', false, 'reason', 'previous_device_pending');
+        end if;
+        update public.org_members set status = 'disabled', deactivated_at = now(), deactivated_by = v_row.created_by
+        where id = v_member.id;
+      end if;
+    end if;
   end if;
 
   insert into public.org_members (org_id, user_id, role, kind, login)
@@ -903,6 +953,41 @@ begin
                              'store_id', v_row.store_id, 'new_register', v_row.register_id is null));
   return jsonb_build_object('ok', true, 'org_id', v_row.org_id, 'store_id', v_row.store_id,
                             'register_id', v_register.id);
+end;
+$$;
+
+-- Server only, before it makes a device account: the same throttle and code checks as the redeem,
+-- so a bad code costs no account. {ok} or {ok: false, reason}.
+create function public.pairing_precheck(p_code text, p_client_key text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_code text := translate(upper(regexp_replace(coalesce(p_code, ''), '[^0-9A-Za-z]', '', 'g')), 'OIL', '011');
+  v_key text := left(coalesce(nullif(p_client_key, ''), 'unknown'), 100);
+  v_row public.pairing_codes%rowtype;
+  v_reason text;
+begin
+  if (select count(*) from private.pairing_failures f where f.client_key = v_key
+      and f.failed_at > now() - interval '10 minutes') >= 10
+     or (select count(*) from private.pairing_failures f where f.failed_at > now() - interval '10 minutes') >= 5000 then
+    return jsonb_build_object('ok', false, 'reason', 'try_later');
+  end if;
+  if v_code ~ '^[0-9A-Z]{8}$' then
+    select * into v_row from public.pairing_codes c where c.code_hash = private.pairing_hash(v_code);
+  end if;
+  v_reason := case
+    when v_row.id is null or v_row.revoked_at is not null then 'pairing_code_invalid'
+    when v_row.used_at is not null then 'pairing_code_used'
+    when v_row.expires_at <= now() then 'pairing_code_expired'
+  end;
+  if v_reason is not null then
+    insert into private.pairing_failures (client_key) values (v_key);
+    return jsonb_build_object('ok', false, 'reason', v_reason);
+  end if;
+  return jsonb_build_object('ok', true);
 end;
 $$;
 
@@ -935,6 +1020,9 @@ begin
   update public.org_members set status = 'disabled', deactivated_at = now(), deactivated_by = auth.uid()
   where id = v_member.id;
   update public.registers set paired_member_id = null where paired_member_id = v_member.id;
+  update private.member_keys k set revoked_at = now()
+  where k.revoked_at is null and (k.register_id, k.device_id) in
+    (select d.register_id, d.device_id from public.register_devices d where d.claimed_by = v_member.user_id);
   update public.register_devices set released_at = now() where claimed_by = v_member.user_id and released_at is null;
   perform private.staff_audit(v_member.org_id, 'register.unpair', 'org_members', v_member.id, null,
     jsonb_build_object('pending_count', v_pending, 'forced', coalesce(p_force, false)));
@@ -1104,6 +1192,12 @@ begin
   if v_email is distinct from v_row.email then
     raise exception 'Wrong account' using errcode = '42501', hint = 'invitation_wrong_account';
   end if;
+  -- Proof of the mailbox: this session came from an email link or code, not a password (an account
+  -- someone pre-registered with the invitee's address has a password, never the mailbox).
+  if not exists (select 1 from jsonb_array_elements(coalesce(auth.jwt() -> 'amr', '[]')) a
+                 where a ->> 'method' in ('otp', 'magiclink', 'email/signup')) then
+    raise exception 'Sign in from the invitation email' using errcode = '42501', hint = 'invitation_reauth';
+  end if;
   select coalesce(array_agg(s.store_id), '{}') into v_stores
   from public.invitation_stores s join public.stores st on st.id = s.store_id and st.is_active
   where s.invitation_id = v_row.id;
@@ -1240,6 +1334,86 @@ end;
 $$;
 
 -- ===========================================================================
+-- Keys from a PIN someone else set never sign (verify_proof as in 0015, plus provisional).
+-- ===========================================================================
+create or replace function private.verify_proof(p_org_id uuid, p_member_id uuid, p_key_id uuid, p_message text,
+                                                p_proof text, p_at timestamptz, p_register_id uuid)
+returns private.member_keys
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_key private.member_keys%rowtype;
+begin
+  if p_key_id is null or p_proof is null or p_member_id is null then
+    return null;
+  end if;
+  select * into v_key from private.member_keys k
+  where k.key_id = p_key_id and k.org_id = p_org_id and k.member_id = p_member_id;
+  -- A revoked key still covers what it signed before revocation, for a week (a till offline that
+  -- long syncs late); after that, an owner re-enters the sale by hand.
+  if not found or v_key.provisional or (v_key.revoked_at is not null
+                   and (v_key.revoked_at <= p_at or v_key.revoked_at < now() - interval '7 days')) then
+    return null;
+  end if;
+  -- A till-enrolled key signs only for its register; an owner's or manager's own key never signs.
+  if (v_key.register_id is not null and v_key.register_id is distinct from p_register_id)
+     or (v_key.register_id is null and v_key.role in ('owner', 'manager')) then
+    return null;
+  end if;
+  if encode(extensions.hmac(convert_to(p_message, 'UTF8'), v_key.secret, 'sha256'), 'hex') <> lower(p_proof) then
+    return null;
+  end if;
+  return v_key;
+end;
+$$;
+
+-- A paired device claims only its own register (claim_register as in 0015, kept as v1).
+alter function public.claim_register(uuid, uuid, boolean) set schema private;
+alter function private.claim_register(uuid, uuid, boolean) rename to claim_register_v1;
+revoke all on function private.claim_register_v1(uuid, uuid, boolean) from public, anon, authenticated;
+
+create function public.claim_register(p_register_id uuid, p_device_id uuid, p_force boolean default false)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.device_may_use(p_register_id) then
+    raise exception 'Register not available' using errcode = '42501', hint = 'register_unavailable';
+  end if;
+  return private.claim_register_v1(p_register_id, p_device_id, p_force);
+end;
+$$;
+
+-- Enrollment on a till: never with a PIN someone else set (it would give the setter a working
+-- approver key), and only on a paired device's own register (enroll_till_key as in 0015, kept as v1).
+alter function public.enroll_till_key(uuid, uuid, uuid, text, text, jsonb) set schema private;
+alter function private.enroll_till_key(uuid, uuid, uuid, text, text, jsonb) rename to enroll_till_key_v1;
+revoke all on function private.enroll_till_key_v1(uuid, uuid, uuid, text, text, jsonb) from public, anon, authenticated;
+
+create function public.enroll_till_key(p_register_id uuid, p_device_id uuid, p_member_id uuid, p_pin text,
+                                       p_secret text, p_wrapped jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.device_may_use(p_register_id) then
+    raise exception 'Register not available' using errcode = '42501', hint = 'register_unavailable';
+  end if;
+  if exists (select 1 from public.member_pins mp where mp.member_id = p_member_id and mp.must_change) then
+    return jsonb_build_object('ok', false, 'reason', 'must_change');
+  end if;
+  return private.enroll_till_key_v1(p_register_id, p_device_id, p_member_id, p_pin, p_secret, p_wrapped);
+end;
+$$;
+
+-- ===========================================================================
 -- pos_sync_pull v3: v2 (kept as private.pos_sync_pull_v2) with members limited to people, and
 -- each member's must_change (the till asks for a new PIN before that member sells).
 -- ===========================================================================
@@ -1256,9 +1430,13 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_result jsonb := private.pos_sync_pull_v2(p_register_id, p_since, p_upper, p_after, p_limit);
+  v_result jsonb;
   v_register public.registers%rowtype;
 begin
+  if not private.device_may_use(p_register_id) then
+    raise exception 'Register not available' using errcode = '42501', hint = 'register_unavailable';
+  end if;
+  v_result := private.pos_sync_pull_v2(p_register_id, p_since, p_upper, p_after, p_limit);
   select * into v_register from public.registers r where r.id = p_register_id;
   return v_result || jsonb_build_object(
     'members', (select coalesce(jsonb_agg(jsonb_build_object(
@@ -1368,6 +1546,9 @@ revoke all on function public.accept_invitation(text) from public, anon;
 revoke all on function public.transfer_ownership(uuid, uuid, text, text) from public, anon;
 revoke all on function public.pos_sync_pull(uuid, text, text, jsonb, integer) from public, anon;
 revoke all on function public.my_access_removed() from public, anon;
+revoke all on function public.pairing_precheck(text, text) from public, anon, authenticated;
+revoke all on function public.claim_register(uuid, uuid, boolean) from public, anon;
+revoke all on function public.enroll_till_key(uuid, uuid, uuid, text, text, jsonb) from public, anon;
 revoke all on function public.staff_list(uuid) from public, anon;
 revoke all on function public.store_devices(uuid) from public, anon;
 
@@ -1388,9 +1569,14 @@ grant execute on function public.accept_invitation(text) to authenticated;
 grant execute on function public.transfer_ownership(uuid, uuid, text, text) to authenticated;
 grant execute on function public.pos_sync_pull(uuid, text, text, jsonb, integer) to authenticated;
 grant execute on function public.my_access_removed() to authenticated;
+grant execute on function public.pairing_precheck(text, text) to service_role;
+grant execute on function public.claim_register(uuid, uuid, boolean) to authenticated;
+grant execute on function public.enroll_till_key(uuid, uuid, uuid, text, text, jsonb) to authenticated;
 grant execute on function public.staff_list(uuid) to authenticated;
 grant execute on function public.store_devices(uuid) to authenticated;
 
 revoke all on all functions in schema private from public, anon;
 grant execute on all functions in schema private to authenticated, service_role;
 revoke all on function private.pos_sync_pull_v2(uuid, text, text, jsonb, integer) from authenticated;
+revoke all on function private.claim_register_v1(uuid, uuid, boolean) from authenticated;
+revoke all on function private.enroll_till_key_v1(uuid, uuid, uuid, text, text, jsonb) from authenticated;

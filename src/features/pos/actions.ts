@@ -53,6 +53,7 @@ export async function createRegister(input: z.input<typeof registerSchema>): Pro
     .select("id")
     .single();
   if (error?.code === "23505") return { ok: false, error: "validation", fieldErrors: { code: "codeTaken" } };
+  if (error?.hint === "plan_limit_registers") return { ok: false, error: "planLimitRegisters" };
   if (error) return fail(error);
   revalidatePath("/sell/setup");
   return ok({ id: data.id });

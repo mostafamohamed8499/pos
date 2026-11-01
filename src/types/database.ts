@@ -1070,6 +1070,9 @@ isOneToOne: false
 "open_shift":
 { Args: { "p_actor"?: Json,"p_client_uuid"?: string,"p_opening_cash": number,"p_register_id": string,"p_shift_id"?: string }; Returns: string
                            },
+"pairing_precheck":
+{ Args: { "p_client_key": string,"p_code": string }; Returns: Json
+                           },
 "pos_approvers":
 { Args: { "p_store_id": string }; Returns: {
               "full_name": string,"member_id": string,"role": Database["public"]['Enums']["org_role"]

@@ -20,6 +20,7 @@ insert into auth.users (id, email, aud, role, raw_app_meta_data, raw_user_meta_d
   ('88888888-0000-0000-0000-000000000001', 'd1@device.invalid', 'authenticated', 'authenticated', '{"kind":"device"}', '{}'),
   ('88888888-0000-0000-0000-000000000002', 'd2@device.invalid', 'authenticated', 'authenticated', '{"kind":"device"}', '{}'),
   ('88888888-0000-0000-0000-000000000003', 'd3@device.invalid', 'authenticated', 'authenticated', '{"kind":"device"}', '{}'),
+  ('88888888-0000-0000-0000-000000000004', 'd4@device.invalid', 'authenticated', 'authenticated', '{"kind":"device"}', '{}'),
   ('99999999-0000-0000-0000-000000000001', 'invitee-a@test.local', 'authenticated', 'authenticated', '{}', '{}'),
   ('99999999-0000-0000-0000-000000000002', 'someone@test.local', 'authenticated', 'authenticated', '{}', '{}'),
   ('99999999-0000-0000-0000-000000000003', 'new@test.local', 'authenticated', 'authenticated', '{}', '{}');
@@ -30,6 +31,14 @@ returns text language sql as $$
   select tests.hint_of(format($f$ select public.add_staff(%L, %L, 'Staff Name', '01012345678', %L, %L, %L,
     'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', '{"salt":"s","iv":"i","ct":"c","iter":600000}') $f$,
     p_org, p_user, p_role, p_stores, p_pin));
+$$;
+-- A session that came from an email link (what accept_invitation asks for).
+create function tests.login_by_link(p_user_id uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_user_id, 'role', 'authenticated',
+    'amr', json_build_array(json_build_object('method', 'otp', 'timestamp', 0)))::text, true);
+  perform set_config('role', 'authenticated', true);
+end;
 $$;
 create function tests.member_of(p_user uuid) returns uuid language sql security definer as $$
   select id from public.org_members where user_id = p_user;
@@ -126,9 +135,33 @@ select is(tests.hint_of($$ select public.reset_staff_pin('a0000000-0000-0000-000
 select tests.logout();
 select is((select must_change from public.member_pins where member_id = 'a0000000-0000-0000-0000-0000000000a3'), true,
   'a reset PIN must be changed');
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is(public.enroll_till_key('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000a1',
+    'a0000000-0000-0000-0000-0000000000a3', '204913', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+    '{"salt":"s","iv":"i","ct":"c","iter":600000}') ->> 'reason', 'must_change',
+  'nobody enrolls on a till with a PIN someone else set');
+select tests.logout();
 
--- The cashier changes it on the till (no email session: the till's session is the owner's here).
+-- A key made from a PIN someone else set never signs.
+select is((select count(*) from private.member_keys where member_id = 'a0000000-0000-0000-0000-0000000000a3'
+           and revoked_at is null and provisional), 1::bigint, 'the reset PIN''s key is provisional');
+select is((private.verify_proof('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a0000000-0000-0000-0000-0000000000a3',
+    (select key_id from private.member_keys where member_id = 'a0000000-0000-0000-0000-0000000000a3' and revoked_at is null),
+    'x', encode(extensions.hmac('x', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', 'sha256'), 'hex'), now(), null)).key_id,
+  null, 'so whoever set the PIN can''t sign as the cashier');
+
+-- The cashier changes it on the till that the session claimed (fixture: cashier A's session holds R1).
 select tests.login_as('11111111-1111-1111-1111-111111111111');
+select is(tests.hint_of($$ select public.change_pin_on_till('a1e00000-0000-0000-0000-000000000001',
+    'd0000000-0000-4000-8000-0000000000a1', 'a0000000-0000-0000-0000-0000000000a3', '204913', '730194',
+    'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', '{"salt":"s","iv":"i","ct":"c","iter":600000}') $$),
+  'unknown_device', 'not from a session that didn''t claim the till');
+select tests.logout();
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select is(public.change_pin_on_till('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000a1',
+    'a0000000-0000-0000-0000-0000000000a1', '258046', '730194',
+    'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', '{"salt":"s","iv":"i","ct":"c","iter":600000}') ->> 'reason',
+  'no_pin', 'only a PIN someone else set can be changed on a till (not the owner''s)');
 select is(public.change_pin_on_till('a1e00000-0000-0000-0000-000000000001', 'd0000000-0000-4000-8000-0000000000a1',
     'a0000000-0000-0000-0000-0000000000a3', '111111', '730194',
     'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', '{"salt":"s","iv":"i","ct":"c","iter":600000}') ->> 'reason',
@@ -202,6 +235,8 @@ select tests.login_as('11111111-1111-1111-1111-111111111111');
 select is(tests.hint_of($$ select public.set_staff_status('a0000000-0000-0000-0000-0000000000a3', true) $$), 'ok',
   'and reactivates them');
 select tests.logout();
+select is((select must_change from public.member_pins where member_id = 'a0000000-0000-0000-0000-0000000000a3'), true,
+  'a reactivated member sets a new PIN at their next till (their keys were revoked)');
 
 -- ===========================================================================
 -- Pairing
@@ -255,6 +290,9 @@ update public.pairing_codes set expires_at = now() - interval '1 second' where c
 select set_config('role', 'service_role', true);
 select is(public.redeem_pairing_code(:'code2', '88888888-0000-0000-0000-000000000002', 'k2') ->> 'reason',
   'pairing_code_expired', 'an expired code is refused');
+select is(public.pairing_precheck(:'code2', 'k2') ->> 'reason', 'pairing_code_expired',
+  'the precheck (before any account is made) says the same');
+select is(public.pairing_precheck(:'code3', 'k2') ->> 'ok', 'true', 'and passes a good code');
 select is(public.redeem_pairing_code('ZZZZZZZZ', '88888888-0000-0000-0000-000000000002', 'k2') ->> 'reason',
   'pairing_code_invalid', 'an unknown code is refused');
 select is((select count(*) from (select public.redeem_pairing_code('ZZZZZZZ' || i, '88888888-0000-0000-0000-000000000002', 'k3')
@@ -291,16 +329,43 @@ select ok(not (select public.pos_sync_pull(r.id, '', null, null) -> 'members' fr
   'devices are never listed as till members');
 select tests.logout();
 
+select tests.login_as('88888888-0000-0000-0000-000000000001');
+select is(tests.hint_of($$ select public.claim_register('a1e00000-0000-0000-0000-000000000001', gen_random_uuid()) $$),
+  'register_unavailable', 'a device claims only its own register');
+select is(tests.hint_of($$ select public.pos_sync_pull('a1e00000-0000-0000-0000-000000000001', '', null, null) $$),
+  'register_unavailable', 'and pulls only its own register');
+select is(public.claim_register((select id from public.registers where code = 'R3'), 'dddd0000-0000-4000-8000-000000000001') ->> 'ok',
+  'true', 'its own register it claims');
+select tests.logout();
+
+-- Re-pairing a register with a new device turns the old one off, unless it holds unsynced rows.
+update public.register_devices set pending_count = 2 where device_id = 'dddd0000-0000-4000-8000-000000000001';
+select tests.login_as('44444444-4444-4444-4444-444444444444');
+select (public.create_pairing_code('a1000000-0000-0000-0000-000000000001', (select id from public.registers where code = 'R3'),
+        null, null) ->> 'code') as code5 \gset
+select tests.logout();
+select set_config('role', 'service_role', true);
+select is(public.redeem_pairing_code(:'code5', '88888888-0000-0000-0000-000000000004', 'k5') ->> 'reason',
+  'previous_device_pending', 'not while the old device holds unsynced rows');
+select tests.logout();
+update public.register_devices set pending_count = 0 where device_id = 'dddd0000-0000-4000-8000-000000000001';
+select set_config('role', 'service_role', true);
+select is(public.redeem_pairing_code(:'code5', '88888888-0000-0000-0000-000000000004', 'k5') ->> 'ok', 'true',
+  'then the new device takes over');
+select tests.logout();
+select is((select status::text from public.org_members where user_id = '88888888-0000-0000-0000-000000000001'), 'disabled',
+  'and the replaced device is turned off');
+
 select tests.login_as('77777777-0000-0000-0000-000000000001');
 select is(tests.hint_of($$ select public.create_organization('Staff Org', 'Main') $$),
   'not_allowed', 'nor can a PIN-only staff account');
 select tests.logout();
 
 select tests.login_as('44444444-4444-4444-4444-444444444444');
-select is(public.unpair_device(tests.member_of('88888888-0000-0000-0000-000000000001')) ->> 'ok', 'true',
+select is(public.unpair_device(tests.member_of('88888888-0000-0000-0000-000000000004')) ->> 'ok', 'true',
   'a manager unpairs a device');
 select tests.logout();
-select tests.login_as('88888888-0000-0000-0000-000000000001');
+select tests.login_as('88888888-0000-0000-0000-000000000004');
 select is((select count(*) from public.registers), 0::bigint, 'an unpaired device loses every right');
 select tests.logout();
 
@@ -332,13 +397,17 @@ select results_eq(format($$ select x ->> 'status', x ->> 'org_name', x ->> 'role
   $$ values ('pending', 'Org A', 'manager', true) $$, 'the new link shows the invitation');
 select tests.logout();
 
-select tests.login_as('99999999-0000-0000-0000-000000000002');
+select tests.login_by_link('99999999-0000-0000-0000-000000000002');
 select is(tests.hint_of(format($$ select public.accept_invitation(%L) $$, :'tok2')), 'invitation_wrong_account',
   'another account cannot accept it');
 select tests.logout();
 
 select tests.login_as('99999999-0000-0000-0000-000000000003');
-select is(tests.hint_of(format($$ select public.accept_invitation(%L) $$, :'tok2')), 'ok', 'the invitee accepts');
+select is(tests.hint_of(format($$ select public.accept_invitation(%L) $$, :'tok2')), 'invitation_reauth',
+  'a password session can''t accept (someone may have pre-registered the address)');
+select tests.logout();
+select tests.login_by_link('99999999-0000-0000-0000-000000000003');
+select is(tests.hint_of(format($$ select public.accept_invitation(%L) $$, :'tok2')), 'ok', 'the invitee accepts from the email link');
 select is(tests.hint_of(format($$ select public.accept_invitation(%L) $$, :'tok2')), 'invitation_used', 'once');
 select results_eq($$ select m.role::text, m.login, array(select store_id from public.member_stores where member_id = m.id)
     from public.org_members m where m.user_id = '99999999-0000-0000-0000-000000000003' $$,
@@ -346,7 +415,7 @@ select results_eq($$ select m.role::text, m.login, array(select store_id from pu
 select tests.logout();
 
 update public.invitations set expires_at = now() - interval '1 second' where email = 'invitee-a@test.local';
-select tests.login_as('99999999-0000-0000-0000-000000000001');
+select tests.login_by_link('99999999-0000-0000-0000-000000000001');
 select is(tests.hint_of($$ select public.accept_invitation('fixture-token-a') $$), 'invitation_expired',
   'an expired invitation is refused');
 select tests.logout();
@@ -354,7 +423,7 @@ select tests.login_as('11111111-1111-1111-1111-111111111111');
 select is(tests.hint_of($$ select public.revoke_invitation('a1a00000-0000-0000-0000-000000000001') $$), 'ok',
   'the owner revokes it');
 select tests.logout();
-select tests.login_as('99999999-0000-0000-0000-000000000001');
+select tests.login_by_link('99999999-0000-0000-0000-000000000001');
 select is(tests.hint_of($$ select public.accept_invitation('fixture-token-a') $$), 'invitation_invalid',
   'a revoked invitation is refused');
 select tests.logout();

@@ -140,7 +140,7 @@ export function StaffManager({
                   <TableCell className="max-w-56 truncate">
                     {m.role === "owner"
                       ? t("allBranches")
-                      : m.store_ids.map((id) => storeName(id) ?? t("otherBranch")).join("، ")}
+                      : m.store_ids.map((id) => storeName(id) ?? t("otherBranch")).join(t("listSeparator"))}
                   </TableCell>
                   <TableCell>
                     {m.email ? (
@@ -164,7 +164,7 @@ export function StaffManager({
                     )}
                   </TableCell>
                   <TableCell className="text-end">
-                    {!self && (isOwner || m.role === "cashier") && (
+                    {!self && (isOwner || (m.role === "cashier" && m.store_ids.every((id) => storeName(id) !== undefined))) && (
                       <div className="flex justify-end gap-1">
                         {m.status === "active" && (
                           <>
@@ -542,7 +542,7 @@ function Invitations({ invitations, storeName }: { invitations: InvitationRow[];
                     {links[i.id] && <CopyLink {...links[i.id]} />}
                   </TableCell>
                   <TableCell>{tRoles(i.role)}</TableCell>
-                  <TableCell>{i.role === "owner" ? t("allBranches") : i.store_ids.map((id) => storeName(id) ?? "").join("، ")}</TableCell>
+                  <TableCell>{i.role === "owner" ? t("allBranches") : i.store_ids.map((id) => storeName(id) ?? "").join(t("listSeparator"))}</TableCell>
                   <TableCell>{expired ? <Badge variant="outline">{t("expired")}</Badge> : formatDateTime(i.expires_at, locale)}</TableCell>
                   <TableCell className="text-end">
                     <div className="flex justify-end gap-1">

@@ -1,4 +1,8 @@
-Status: **Approved (2026-11-01).**
+Status: **Approved and implemented (2026-11-01).** Deviations from this plan:
+- Names and phones of PIN-only staff live in `profiles` (no `display_name`/`phone` on `org_members`); owners lost direct UPDATE/DELETE on members.
+- `change_pin_on_till` checks the current PIN on the server instead of a signed proof; it also brings back members whose keys were revoked (reactivated, role changed).
+- After the independent code and security reviews: keys from a PIN someone else set are provisional (never sign), enrollment refused while `must_change`, devices bound to their own register, re-pairing turns the old device off, accepting an invitation needs an email-link session and sets the password, `/pair` prechecks the code before making an account, paired tills have no sign-out, managers only see actions for cashiers wholly in their branches, `/auth/confirm` takes only `type=email` (or a PKCE code), `Referrer-Policy: no-referrer` on token URLs.
+- Test fixtures put both test orgs on Pro; `15_staff` switches org B to Starter for the limits.
 
 # Staff management, register pairing & invitations
 

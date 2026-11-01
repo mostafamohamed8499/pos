@@ -33,7 +33,8 @@
     "moveUp": "Move up",
     "moveDown": "Move down",
     "dragToReorder": "Drag to reorder",
-    "pagination": "Pagination"
+    "pagination": "Pagination",
+    "planLimitRegisters": "Your plan's register limit is reached. Upgrade to Pro to add more tills, or archive one first."
   },
   "auth": {
     "loginTitle": "Sign in",
@@ -664,7 +665,11 @@
         "no_pin": "No PIN is set for this person.",
         "not_allowed": "Not allowed.",
         "unknown_device": "This device doesn't hold this register anymore.",
-        "register_unavailable": "This register isn't available."
+        "register_unavailable": "This register isn't available.",
+        "unexpected": "Something went wrong. Please try again.",
+        "must_change": "Choose your own PIN first.",
+        "too_many_attempts": "Too many wrong PINs. Try again later.",
+        "invalid_payload": "Something went wrong. Please try again."
       },
       "setPinTitle": "Set your PIN",
       "setPinDescription": "A 6-digit PIN is needed to sell on this till and switch users offline. This needs the internet.",
@@ -675,7 +680,8 @@
       "changePinTitle": "Choose your own PIN",
       "changePinConfirm": "Enter the new PIN again",
       "changePinDescription": "Your PIN was set by someone else. Choose a new one before selling (needs the internet).",
-      "changePin": "Save new PIN"
+      "changePin": "Save new PIN",
+      "currentPinTitle": "Enter your current PIN"
     },
     "sync": {
       "title": "Sync",
@@ -1208,8 +1214,10 @@
       "too_many_attempts": "Too many wrong PINs. Try again later.",
       "no_pin": "Set your PIN in POS settings first.",
       "pending": "This till still has unsynced sales.",
-      "validation": "Check the highlighted fields."
-    }
+      "validation": "Check the highlighted fields.",
+      "previous_device_pending": "The till this replaces still has unsynced sales. Let it sync, or unpair it first."
+    },
+    "listSeparator": ", "
   },
   "registers": {
     "title": "Registers · {store}",
@@ -1257,7 +1265,8 @@
       "plan_limit_registers": "Your plan's register limit is reached. Upgrade to Pro to add more tills, or archive one first.",
       "code_taken": "This register code is already used in this branch.",
       "not_allowed": "This device can't be paired.",
-      "unexpected": "Something went wrong. Please try again."
+      "unexpected": "Something went wrong. Please try again.",
+      "previous_device_pending": "The till this replaces still has unsynced sales. Let it sync, or unpair it on purpose from Registers first."
     }
   },
   "invite": {
@@ -1274,8 +1283,8 @@
     "wrongAccount": "This invitation is for {invited}, but you're signed in as {current}.",
     "switchAccount": "Sign out, then open the invitation link again with the invited account.",
     "summary": "Join {org} as {role}.",
-    "password": "Password (new accounts)",
-    "passwordHint": "If you opened this from the email and have no password yet, choose one (at least 8 characters).",
+    "password": "Choose your password",
+    "passwordHint": "At least 8 characters. It replaces any password this account had.",
     "accept": "Accept invitation",
     "errors": {
       "invitation_invalid": "This invitation isn't valid anymore.",
@@ -1285,7 +1294,11 @@
       "already_member": "You're already a member.",
       "plan_limit_staff": "The business reached its plan's staff limit. Ask the owner to upgrade.",
       "password": "The password must be at least 8 characters.",
-      "unexpected": "Something went wrong. Please try again."
-    }
+      "unexpected": "Something went wrong. Please try again.",
+      "invitation_reauth": "For your safety, open this invitation from the link in your email.",
+      "password_not_set": "You joined, but the password wasn't saved. Set it again from your account."
+    },
+    "emailMe": "Email me a sign-in link",
+    "emailSent": "Sent. Open the link from your email."
   }
 }

@@ -34,5 +34,7 @@ export async function createInertAccount(kind: "staff" | "device", createdBy: st
 }
 
 export async function deleteAccount(userId: string) {
-  await createAdminClient().auth.admin.deleteUser(userId);
+  const { error } = await createAdminClient().auth.admin.deleteUser(userId);
+  // An inert account left behind can't sign in and belongs to no organization; log it for cleanup.
+  if (error) console.error("inert account not deleted", userId, error.message);
 }

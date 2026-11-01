@@ -32,6 +32,13 @@ function refused(error: Hinted): { ok: false; error: string } {
 }
 
 const YEAR = 60 * 60 * 24 * 365;
+
+/** The client's address as the hosting platform saw it (not a header the client can prepend to). */
+async function clientAddress(): Promise<string> {
+  const h = await headers();
+  const forwarded = h.get("x-forwarded-for")?.split(",").map((v) => v.trim()).filter(Boolean);
+  return (h.get("x-vercel-forwarded-for") ?? h.get("x-real-ip") ?? forwarded?.at(-1) ?? "unknown").slice(0, 100);
+}
 const siteUrl = () => process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
 // ---------------------------------------------------------------------------
@@ -51,7 +58,12 @@ export async function addStaff(input: z.input<typeof addStaffSchema>): Promise<A
     return { ok: false, error: "validation", fieldErrors };
   }
   const { name, phone, role, storeIds, key } = parsed.data;
-  const account = await createInertAccount("staff", ctx.user.id, name);
+  let account: Awaited<ReturnType<typeof createInertAccount>>;
+  try {
+    account = await createInertAccount("staff", ctx.user.id, name);
+  } catch {
+    return { ok: false, error: "unexpectedError" };
+  }
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("add_staff", {
     p_org_id: ctx.org.id,
@@ -206,25 +218,40 @@ export async function revokeInvitation(id: string): Promise<ActionResult> {
 
 const acceptSchema = z.object({
   token: z.string().min(20).max(100),
-  password: z.string().max(200).optional(),
+  password: z.string().min(8).max(200),
 });
 
-/** The signed-in invitee joins; a new account may set its password here (it arrived by email link). */
+/**
+ * The invitee joins. The session must come from the email link (accept_invitation checks it), and
+ * they set the account's password here: an account someone pre-registered with the invitee's address
+ * keeps neither its password nor its other sessions.
+ */
 export async function acceptInvitation(input: z.input<typeof acceptSchema>): Promise<ActionResult> {
   const parsed = acceptSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "invitation_invalid" };
-  if (parsed.data.password && parsed.data.password.length < 8) return { ok: false, error: "password" };
+  if (!parsed.success) return { ok: false, error: "password" };
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("accept_invitation", { p_token: parsed.data.token });
   if (error) {
     const hint = error.hint ?? "";
     return { ok: false, error: hint.startsWith("invitation_") || hint === "already_member" || hint === "plan_limit_staff" ? hint : "unexpectedError" };
   }
-  if (parsed.data.password) await supabase.auth.updateUser({ password: parsed.data.password });
+  const { error: passwordError } = await supabase.auth.updateUser({ password: parsed.data.password });
+  await supabase.auth.signOut({ scope: "others" });
+  if (passwordError) return { ok: false, error: "password_not_set" };
   const jar = await cookies();
   jar.set(ACTIVE_ORG_COOKIE, (data as { org_id: string }).org_id, { path: "/", sameSite: "lax", httpOnly: true, maxAge: YEAR });
   jar.delete(ACTIVE_STORE_COOKIE);
   return ok();
+}
+
+/** Signed in with a password: sends this account a sign-in link that comes back to the invitation. */
+export async function emailMeInvitationLink(token: string): Promise<ActionResult> {
+  if (typeof token !== "string" || token.length < 20 || token.length > 100) return { ok: false, error: "invitation_invalid" };
+  const supabase = await createClient();
+  const { data } = await supabase.rpc("get_invitation", { p_token: token });
+  const inv = data as { status?: string; email?: string; email_matches?: boolean } | null;
+  if (inv?.status !== "pending" || !inv.email_matches || !inv.email) return { ok: false, error: "invitation_invalid" };
+  return (await sendInvitationEmail(inv.email, token)) ? ok() : { ok: false, error: "unexpected" };
 }
 
 // ---------------------------------------------------------------------------
@@ -285,11 +312,21 @@ export async function unpairDevice(memberId: string, force = false): Promise<Act
 export async function pairDevice(rawCode: string): Promise<ActionResult> {
   const code = normalizePairingCode(typeof rawCode === "string" ? rawCode : "");
   if (!code) return { ok: false, error: "pairing_code_invalid" };
-  const h = await headers();
-  const clientKey = (h.get("x-forwarded-for")?.split(",")[0] ?? h.get("x-real-ip") ?? "unknown").trim();
+  const clientKey = await clientAddress();
+  const admin = createAdminClient();
 
-  const account = await createInertAccount("device", null, "Till");
-  const { data, error } = await createAdminClient().rpc("redeem_pairing_code", {
+  // Code and throttle first: a wrong guess never costs an account.
+  const { data: pre } = await admin.rpc("pairing_precheck", { p_code: code, p_client_key: clientKey });
+  const check = pre as { ok: boolean; reason?: string } | null;
+  if (!check?.ok) return { ok: false, error: check?.reason ?? "unexpectedError" };
+
+  let account: Awaited<ReturnType<typeof createInertAccount>>;
+  try {
+    account = await createInertAccount("device", null, "Till");
+  } catch {
+    return { ok: false, error: "unexpectedError" };
+  }
+  const { data, error } = await admin.rpc("redeem_pairing_code", {
     p_code: code,
     p_device_user_id: account.userId,
     p_client_key: clientKey,
@@ -301,10 +338,15 @@ export async function pairDevice(rawCode: string): Promise<ActionResult> {
     return { ok: false, error: r?.reason ?? "pairing_code_invalid" };
   }
 
+  // Only this browser's session ends (never the user's other sessions or tills).
   const supabase = await createClient();
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
   const { error: signInError } = await supabase.auth.signInWithPassword({ email: account.email, password: account.password });
-  if (signInError) return { ok: false, error: "unexpectedError" };
+  if (signInError) {
+    // Nobody could ever sign this device in: turn it off so the register can be paired again.
+    await admin.from("org_members").update({ status: "disabled", deactivated_at: new Date().toISOString() }).eq("user_id", account.userId);
+    return { ok: false, error: "unexpectedError" };
+  }
   const jar = await cookies();
   const options = { path: "/", sameSite: "lax" as const, httpOnly: true, maxAge: YEAR };
   jar.set(POS_REGISTER_COOKIE, r.register_id!, options);
