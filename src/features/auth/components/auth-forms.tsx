@@ -15,7 +15,7 @@ function useFormMessages() {
   return {
     field: (key?: string) => (key ? [{ message: t(`errors.${key}` as "errors.email") }] : undefined),
     form: (key?: string) =>
-      key === "invalidCredentials" || key === "emailTaken" || key === "callbackError"
+      key === "invalidCredentials" || key === "emailTaken" || key === "callbackError" || key === "deactivated"
         ? t(key)
         : key
           ? tCommon("unexpectedError")
@@ -23,7 +23,7 @@ function useFormMessages() {
   };
 }
 
-export function LoginForm({ initialError }: { initialError?: string }) {
+export function LoginForm({ initialError, next }: { initialError?: string; next?: string }) {
   const t = useTranslations("auth");
   const messages = useFormMessages();
   const [state, action, pending] = useActionState<FormState, FormData>(signIn, {
@@ -32,6 +32,7 @@ export function LoginForm({ initialError }: { initialError?: string }) {
 
   return (
     <form action={action} noValidate>
+      {next && <input type="hidden" name="next" value={next} />}
       <FieldGroup>
         {state.error && (
           <FieldError className="rounded-md bg-destructive/10 p-3">{messages.form(state.error)}</FieldError>
@@ -67,14 +68,14 @@ export function LoginForm({ initialError }: { initialError?: string }) {
           {t("login")}
         </Button>
         <FieldDescription className="text-center">
-          {t("noAccount")} <Link href="/signup">{t("signup")}</Link>
+          {t("noAccount")} <Link href={next ? `/signup?next=${encodeURIComponent(next)}` : "/signup"}>{t("signup")}</Link>
         </FieldDescription>
       </FieldGroup>
     </form>
   );
 }
 
-export function SignupForm() {
+export function SignupForm({ next }: { next?: string }) {
   const t = useTranslations("auth");
   const messages = useFormMessages();
   const [state, action, pending] = useActionState<FormState, FormData>(signUp, {});
@@ -85,6 +86,7 @@ export function SignupForm() {
 
   return (
     <form action={action} noValidate>
+      {next && <input type="hidden" name="next" value={next} />}
       <FieldGroup>
         {state.error && (
           <FieldError className="rounded-md bg-destructive/10 p-3">{messages.form(state.error)}</FieldError>
@@ -134,7 +136,7 @@ export function SignupForm() {
           {t("signup")}
         </Button>
         <FieldDescription className="text-center">
-          {t("haveAccount")} <Link href="/login">{t("login")}</Link>
+          {t("haveAccount")} <Link href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"}>{t("login")}</Link>
         </FieldDescription>
       </FieldGroup>
     </form>

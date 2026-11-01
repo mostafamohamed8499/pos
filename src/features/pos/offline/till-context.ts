@@ -18,6 +18,8 @@ export type Till = {
   actor: Actor & { role: MemberRow["role"] };
   /** Locks the till: the next member unlocks it with their PIN. */
   lock: () => void;
+  /** A paired till's own session: no sign-out (its password exists nowhere), unpairing is done from the back office. */
+  isDevice?: boolean;
   /** A drawer was closed here: the till shows (and prints) its Z-report, then asks for the next drawer. */
   onShiftClosed: (z: ShiftReportData) => void;
 };

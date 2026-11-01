@@ -5,11 +5,14 @@ import { ForgetTillSecrets } from "@/features/auth/components/forget-till-secret
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const t = await getTranslations("auth");
-  const { error } = await searchParams;
+  const { error, next } = await searchParams;
 
   return (
     <CenteredCard title={t("loginTitle")} description={t("loginDescription")}>
-      <LoginForm initialError={error === "callback" ? "callbackError" : undefined} />
+      <LoginForm
+        initialError={error === "callback" ? "callbackError" : error === "deactivated" ? "deactivated" : undefined}
+        next={typeof next === "string" ? next : undefined}
+      />
       <ForgetTillSecrets />
     </CenteredCard>
   );

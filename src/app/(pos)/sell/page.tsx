@@ -14,7 +14,12 @@ export default async function SellPage() {
       key={`${register.id}:${ctx.user.id}`}
       registerId={register.id}
       registerName={register.name}
-      session={{ userId: ctx.user.id, name: ctx.user.fullName ?? ctx.user.email, canForce: ctx.role !== "cashier" }}
+      session={{
+        userId: ctx.user.id,
+        name: ctx.user.fullName ?? ctx.user.email,
+        canForce: ctx.role !== "cashier",
+        isDevice: ctx.isDevice,
+      }}
     />
   );
 }

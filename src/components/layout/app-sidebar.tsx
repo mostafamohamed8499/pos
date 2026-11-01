@@ -18,6 +18,8 @@ import {
   TriangleAlertIcon,
   UploadIcon,
   WalletIcon,
+  MonitorSmartphoneIcon,
+  UsersIcon,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -94,6 +96,8 @@ export function AppSidebar({
     {
       label: t("settings"),
       items: [
+        { href: "/staff", label: t("staff"), icon: UsersIcon, editorOnly: true },
+        { href: "/settings/registers", label: t("registers"), icon: MonitorSmartphoneIcon, editorOnly: true },
         { href: "/sync", label: t("sync"), icon: RefreshCwIcon, editorOnly: true },
         { href: "/settings/permissions", label: t("permissions"), icon: KeyRoundIcon, ownerOnly: true },
         // Every member sets their own PIN here; the rest of the page is for owners/managers.

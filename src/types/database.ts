@@ -219,16 +219,62 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
-                },"member_pins": {
+                },"invitation_stores": {
                   Row: {
-                    "created_at": string,"failed_attempts": number,"locked_until": string | null,"member_id": string,"org_id": string,"pin_hash": string,"pin_length": number | null,"updated_at": string
+                    "invitation_id": string,"org_id": string,"store_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"failed_attempts"?: number,"locked_until"?: string | null,"member_id": string,"org_id": string,"pin_hash": string,"pin_length"?: number | null,"updated_at"?: string
+                    "invitation_id": string,"org_id": string,"store_id": string
                   }
                   Update: {
-                    "created_at"?: string,"failed_attempts"?: number,"locked_until"?: string | null,"member_id"?: string,"org_id"?: string,"pin_hash"?: string,"pin_length"?: number | null,"updated_at"?: string
+                    "invitation_id"?: string,"org_id"?: string,"store_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "invitation_stores_invitation_id_org_id_fkey"
+      columns: ["invitation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "invitations"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "invitation_stores_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"invitations": {
+                  Row: {
+                    "accepted_at": string | null,"accepted_by": string | null,"created_at": string,"email": string,"expires_at": string,"id": string,"invited_by": string,"last_sent_at": string,"org_id": string,"revoked_at": string | null,"revoked_by": string | null,"role": Database["public"]['Enums']["org_role"],"sent_count": number,"status": string,"token_hash": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"email": string,"expires_at": string,"id"?: string,"invited_by"?: string,"last_sent_at"?: string,"org_id": string,"revoked_at"?: string | null,"revoked_by"?: string | null,"role": Database["public"]['Enums']["org_role"],"sent_count"?: number,"status"?: string,"token_hash": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"email"?: string,"expires_at"?: string,"id"?: string,"invited_by"?: string,"last_sent_at"?: string,"org_id"?: string,"revoked_at"?: string | null,"revoked_by"?: string | null,"role"?: Database["public"]['Enums']["org_role"],"sent_count"?: number,"status"?: string,"token_hash"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "invitations_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"member_pins": {
+                  Row: {
+                    "created_at": string,"failed_attempts": number,"locked_until": string | null,"member_id": string,"must_change": boolean,"org_id": string,"pin_hash": string,"pin_length": number | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"failed_attempts"?: number,"locked_until"?: string | null,"member_id": string,"must_change"?: boolean,"org_id": string,"pin_hash": string,"pin_length"?: number | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"failed_attempts"?: number,"locked_until"?: string | null,"member_id"?: string,"must_change"?: boolean,"org_id"?: string,"pin_hash"?: string,"pin_length"?: number | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -357,14 +403,14 @@ isOneToOne: true
                   ]
                 },"org_members": {
                   Row: {
-                    "created_at": string,"id": string,"org_id": string,"role": Database["public"]['Enums']["org_role"],"status": Database["public"]['Enums']["member_status"],"updated_at": string,"user_id": string
+                    "created_at": string,"deactivated_at": string | null,"deactivated_by": string | null,"id": string,"kind": string,"login": string,"org_id": string,"role": Database["public"]['Enums']["org_role"],"status": Database["public"]['Enums']["member_status"],"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"org_id": string,"role": Database["public"]['Enums']["org_role"],"status"?: Database["public"]['Enums']["member_status"],"updated_at"?: string,"user_id": string
+                    "created_at"?: string,"deactivated_at"?: string | null,"deactivated_by"?: string | null,"id"?: string,"kind"?: string,"login"?: string,"org_id": string,"role": Database["public"]['Enums']["org_role"],"status"?: Database["public"]['Enums']["member_status"],"updated_at"?: string,"user_id": string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"org_id"?: string,"role"?: Database["public"]['Enums']["org_role"],"status"?: Database["public"]['Enums']["member_status"],"updated_at"?: string,"user_id"?: string
+                    "created_at"?: string,"deactivated_at"?: string | null,"deactivated_by"?: string | null,"id"?: string,"kind"?: string,"login"?: string,"org_id"?: string,"role"?: Database["public"]['Enums']["org_role"],"status"?: Database["public"]['Enums']["member_status"],"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -388,6 +434,38 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"pairing_codes": {
+                  Row: {
+                    "code_hash": string,"created_at": string,"created_by": string,"expires_at": string,"id": string,"org_id": string,"register_code": string | null,"register_id": string | null,"register_name": string | null,"revoked_at": string | null,"revoked_by": string | null,"store_id": string,"used_at": string | null,"used_member_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code_hash": string,"created_at"?: string,"created_by"?: string,"expires_at": string,"id"?: string,"org_id": string,"register_code"?: string | null,"register_id"?: string | null,"register_name"?: string | null,"revoked_at"?: string | null,"revoked_by"?: string | null,"store_id": string,"used_at"?: string | null,"used_member_id"?: string | null
+                  }
+                  Update: {
+                    "code_hash"?: string,"created_at"?: string,"created_by"?: string,"expires_at"?: string,"id"?: string,"org_id"?: string,"register_code"?: string | null,"register_id"?: string | null,"register_name"?: string | null,"revoked_at"?: string | null,"revoked_by"?: string | null,"store_id"?: string,"used_at"?: string | null,"used_member_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pairing_codes_register_id_store_id_fkey"
+      columns: ["register_id","store_id"]
+isOneToOne: false
+      referencedRelation: "registers"
+      referencedColumns: ["id","store_id"]
+    },{
+      foreignKeyName: "pairing_codes_store_id_org_id_fkey"
+      columns: ["store_id","org_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "pairing_codes_used_member_id_org_id_fkey"
+      columns: ["used_member_id","org_id"]
+isOneToOne: false
+      referencedRelation: "org_members"
+      referencedColumns: ["id","org_id"]
+    }
                   ]
                 },"payments": {
                   Row: {
@@ -613,17 +691,23 @@ isOneToOne: false
                   ]
                 },"registers": {
                   Row: {
-                    "code": string,"created_at": string,"device_id": string | null,"id": string,"is_active": boolean,"last_seen_at": string | null,"name": string,"org_id": string,"store_id": string,"updated_at": string
+                    "code": string,"created_at": string,"device_id": string | null,"id": string,"is_active": boolean,"last_seen_at": string | null,"name": string,"org_id": string,"paired_member_id": string | null,"store_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"device_id"?: string | null,"id"?: string,"is_active"?: boolean,"last_seen_at"?: string | null,"name": string,"org_id": string,"store_id": string,"updated_at"?: string
+                    "code": string,"created_at"?: string,"device_id"?: string | null,"id"?: string,"is_active"?: boolean,"last_seen_at"?: string | null,"name": string,"org_id": string,"paired_member_id"?: string | null,"store_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"device_id"?: string | null,"id"?: string,"is_active"?: boolean,"last_seen_at"?: string | null,"name"?: string,"org_id"?: string,"store_id"?: string,"updated_at"?: string
+                    "code"?: string,"created_at"?: string,"device_id"?: string | null,"id"?: string,"is_active"?: boolean,"last_seen_at"?: string | null,"name"?: string,"org_id"?: string,"paired_member_id"?: string | null,"store_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "registers_paired_member_id_org_id_fkey"
+      columns: ["paired_member_id","org_id"]
+isOneToOne: false
+      referencedRelation: "org_members"
+      referencedColumns: ["id","org_id"]
+    },{
       foreignKeyName: "registers_store_id_org_id_fkey"
       columns: ["store_id","org_id"]
 isOneToOne: false
@@ -907,7 +991,13 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "adjust_stock":
+            "accept_invitation":
+{ Args: { "p_token": string }; Returns: Json
+                           },
+"add_staff":
+{ Args: { "p_name": string,"p_org_id": string,"p_phone": string,"p_pin": string,"p_role": Database["public"]['Enums']["org_role"],"p_secret": string,"p_store_ids": (string)[],"p_user_id": string,"p_wrapped": Json }; Returns: string
+                           },
+"adjust_stock":
 { Args: { "p_client_uuid"?: string,"p_note"?: string,"p_quantity": number,"p_reason": string,"p_store_id": string,"p_unit_cost"?: number,"p_variant_id": string }; Returns: {
               "movement_id": string,"on_hand": number,"qty_delta": number
             }[]
@@ -926,6 +1016,9 @@ isOneToOne: false
               "has_movements": boolean,"kind": string,"product_name_ar": string,"sell_by": Database["public"]['Enums']["sell_by"],"value": string,"variant_id": string
             }[]
                            },
+"change_pin_on_till":
+{ Args: { "p_device_id": string,"p_member_id": string,"p_new_pin": string,"p_old_pin": string,"p_register_id": string,"p_secret": string,"p_wrapped": Json }; Returns: Json
+                           },
 "claim_register":
 { Args: { "p_device_id": string,"p_force"?: boolean,"p_register_id": string }; Returns: Json
                            },
@@ -941,14 +1034,23 @@ isOneToOne: false
 "complete_return":
 { Args: { "p": Json }; Returns: Json
                            },
+"create_invitation":
+{ Args: { "p_email": string,"p_org_id": string,"p_role": Database["public"]['Enums']["org_role"],"p_store_ids": (string)[] }; Returns: Json
+                           },
 "create_organization":
 { Args: { "p_locale"?: string,"p_org_name": string,"p_store_address"?: string,"p_store_name": string,"p_store_phone"?: string }; Returns: string
+                           },
+"create_pairing_code":
+{ Args: { "p_code": string,"p_name": string,"p_register_id": string,"p_store_id": string }; Returns: Json
                            },
 "enroll_till_key":
 { Args: { "p_device_id": string,"p_member_id": string,"p_pin": string,"p_register_id": string,"p_secret": string,"p_wrapped": Json }; Returns: Json
                            },
 "find_order_for_return":
 { Args: { "p_receipt_number": string,"p_store_id": string }; Returns: Json
+                           },
+"get_invitation":
+{ Args: { "p_token": string }; Returns: Json
                            },
 "import_products":
 { Args: { "p_rows": Json,"p_store_id": string }; Returns: Json
@@ -959,11 +1061,17 @@ isOneToOne: false
 "loss_prevention_summary":
 { Args: { "p_from": string,"p_org_id": string,"p_register_id"?: string,"p_store_id"?: string,"p_to": string }; Returns: Json
                            },
+"my_access_removed":
+{ Args: Record<PropertyKey, never>; Returns: boolean
+                           },
 "my_offline_key_status":
 { Args: { "p_org_id": string }; Returns: Json
                            },
 "open_shift":
 { Args: { "p_actor"?: Json,"p_client_uuid"?: string,"p_opening_cash": number,"p_register_id": string,"p_shift_id"?: string }; Returns: string
+                           },
+"pairing_precheck":
+{ Args: { "p_client_key": string,"p_code": string }; Returns: Json
                            },
 "pos_approvers":
 { Args: { "p_store_id": string }; Returns: {
@@ -989,6 +1097,9 @@ isOneToOne: false
 "record_pos_events":
 { Args: { "p": Json }; Returns: Json
                            },
+"redeem_pairing_code":
+{ Args: { "p_client_key": string,"p_code": string,"p_device_user_id": string }; Returns: Json
+                           },
 "register_heartbeat":
 { Args: { "p_app_version": string,"p_device_id": string,"p_failed": number,"p_oldest_pending": string,"p_pending": number,"p_register_id": string }; Returns: Json
                            },
@@ -1009,11 +1120,23 @@ isOneToOne: false
 "request_discount_approval":
 { Args: { "p_amount": number,"p_approver_member_id": string,"p_order_client_uuid": string,"p_pin": string,"p_store_id": string }; Returns: Json
                            },
+"resend_invitation":
+{ Args: { "p_id": string }; Returns: Json
+                           },
+"reset_staff_pin":
+{ Args: { "p_member_id": string,"p_pin": string,"p_secret": string,"p_wrapped": Json }; Returns: string
+                           },
 "resolve_sync_item":
 { Args: { "p_id": string,"p_kind": string,"p_note": string }; Returns: undefined
                            },
 "retry_sync_failure":
 { Args: { "p_client_uuid": string }; Returns: Json
+                           },
+"revoke_invitation":
+{ Args: { "p_id": string }; Returns: undefined
+                           },
+"revoke_pairing_code":
+{ Args: { "p_id": string }; Returns: undefined
                            },
 "save_held_order":
 { Args: { "p_req": Json }; Returns: Json
@@ -1040,11 +1163,33 @@ isOneToOne: false
 "set_my_pin":
 { Args: { "p_org_id": string,"p_pin": string,"p_secret": string,"p_wrapped": Json }; Returns: string
                            },
+"set_staff_status":
+{ Args: { "p_active": boolean,"p_member_id": string }; Returns: undefined
+                           },
 "shift_report":
 { Args: { "p_shift_id": string }; Returns: Json
                            },
+"staff_list":
+{ Args: { "p_org_id": string }; Returns: {
+              "created_at": string,"deactivated_at": string,"email": string,"has_pin": boolean,"login": string,"member_id": string,"must_change": boolean,"name": string,"phone": string,"role": Database["public"]['Enums']["org_role"],"status": Database["public"]['Enums']["member_status"],"store_ids": (string)[],"user_id": string
+            }[]
+                           },
+"store_devices":
+{ Args: { "p_store_id": string }; Returns: {
+              "failed_count": number,"last_seen_at": string,"member_id": string,"paired_at": string,"pending_count": number,"register_id": string,"register_name": string,"status": Database["public"]['Enums']["member_status"]
+            }[]
+                           },
+"transfer_ownership":
+{ Args: { "p_confirm_name": string,"p_member_id": string,"p_org_id": string,"p_pin": string }; Returns: Json
+                           },
+"unpair_device":
+{ Args: { "p_force"?: boolean,"p_member_id": string }; Returns: Json
+                           },
 "update_held_order":
 { Args: { "p_action": string,"p_req": Json }; Returns: Json
+                           },
+"update_staff":
+{ Args: { "p_member_id": string,"p_name": string,"p_phone": string,"p_role": Database["public"]['Enums']["org_role"],"p_store_ids": (string)[] }; Returns: undefined
                            },
 "variant_movements":
 { Args: { "p_before_seq"?: number,"p_limit"?: number,"p_store_id": string,"p_variant_id": string }; Returns: {

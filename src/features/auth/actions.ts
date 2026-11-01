@@ -6,6 +6,12 @@ import { createClient } from "@/lib/supabase/server";
 import { fieldErrorsFrom, textValues, type FormState } from "@/lib/form-state";
 import { loginSchema, signupSchema } from "./schemas";
 
+/** Where to go after signing in: a same-site path only (an invitation link), else home. */
+function nextPath(formData: FormData, fallback: string): string {
+  const next = formData.get("next");
+  return typeof next === "string" && /^\/(?!\/)[\w\-/.]*$/.test(next) ? next : fallback;
+}
+
 export async function signIn(_prev: FormState, formData: FormData): Promise<FormState> {
   const values = textValues(formData, ["email"]);
   const parsed = loginSchema.safeParse(Object.fromEntries(formData));
@@ -17,7 +23,7 @@ export async function signIn(_prev: FormState, formData: FormData): Promise<Form
     return { error: error.code === "invalid_credentials" ? "invalidCredentials" : "unexpected", values };
   }
 
-  redirect("/");
+  redirect(nextPath(formData, "/"));
 }
 
 export async function signUp(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -32,7 +38,7 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
     email: parsed.data.email,
     password: parsed.data.password,
     options: {
-      emailRedirectTo: `${siteUrl}/auth/callback?next=/onboarding`,
+      emailRedirectTo: `${siteUrl}/auth/confirm?next=${nextPath(formData, "/onboarding")}`,
       data: { full_name: parsed.data.fullName, locale: await getLocale() },
     },
   });
@@ -44,7 +50,7 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
   // Email confirmation enabled: no session yet, ask the user to check their inbox.
   if (!data.session) return { notice: "checkEmail" };
 
-  redirect("/onboarding");
+  redirect(nextPath(formData, "/onboarding"));
 }
 
 export async function signOut() {

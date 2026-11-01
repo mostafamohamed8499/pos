@@ -1,0 +1,6 @@
+<!-- Signup confirmation. {{ .RedirectTo }} is /auth/confirm?next=...; production: same template in the dashboard. -->
+<div dir="rtl" style="font-family: system-ui, sans-serif; line-height: 1.6">
+  <p>اضغط الرابط لتأكيد بريدك الإلكتروني.</p>
+  <p dir="ltr">Open the link to confirm your email.</p>
+  <p><a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=email">تأكيد البريد / Confirm email</a></p>
+</div>

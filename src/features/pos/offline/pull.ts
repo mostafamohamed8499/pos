@@ -158,6 +158,7 @@ export async function applyPage(db: PosDb, a: PullAnswer) {
           role: m.role,
           keyId: m.key_id,
           wrapped: m.wrapped,
+          mustChange: m.must_change ?? false,
         })),
       );
 

@@ -125,13 +125,17 @@ select tests.login_as('11111111-1111-1111-1111-111111111111');
 select is((select count(*) from public.stores), 2::bigint, 'owner sees all branches');
 select throws_ok($$ insert into public.org_members (org_id, user_id, role)
   values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '66666666-6666-6666-6666-666666666666', 'cashier') $$,
-  '42501', null, 'members are not inserted directly until invitations exist (Phase 5)');
+  '42501', null, 'members are never inserted directly (staff RPCs only)');
 select results_eq($$ with u as (update public.org_members set role = 'manager'
   where id = 'a0000000-0000-0000-0000-0000000000a3' returning 1) select count(*) from u $$,
-  $$ values (1::bigint) $$, 'owner can change a member''s role');
-select throws_ok($$ update public.org_members set role = 'manager'
-  where id = 'a0000000-0000-0000-0000-0000000000a1' $$,
-  'P0001', null, 'the last owner cannot be demoted');
+  $$ values (0::bigint) $$, 'owner cannot change a role directly (update_staff only)');
+select lives_ok($$ select public.update_staff('a0000000-0000-0000-0000-0000000000a3', null, null, 'manager',
+  array['a1000000-0000-0000-0000-000000000001']::uuid[]) $$, 'owner can change a member''s role through update_staff');
+select is((select role::text from public.org_members where id = 'a0000000-0000-0000-0000-0000000000a3'), 'manager',
+  'the role changed');
+select throws_ok($$ select public.update_staff('a0000000-0000-0000-0000-0000000000a1', null, null, 'manager',
+  array['a1000000-0000-0000-0000-000000000001']::uuid[]) $$,
+  '42501', null, 'an owner cannot demote themself (the last owner stays)');
 
 select tests.logout();
 

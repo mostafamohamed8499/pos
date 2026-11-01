@@ -42,8 +42,11 @@ export function PosTopBar({
   onNoSale,
   onXReport,
   onCloseShift,
+  isDevice = false,
 }: {
   pos: PosContext;
+  /** A paired till: no sign-out button (a signed-out device could never sign in again). */
+  isDevice?: boolean;
   onReceipts: () => void;
   onReturn: () => void;
   onCash: () => void;
@@ -124,7 +127,7 @@ export function PosTopBar({
         </Link>
       </Button>
       <LocaleSwitcher />
-      <SignOutButton labelClassName="max-lg:sr-only" onSyncNow={onSync} />
+      {!isDevice && <SignOutButton labelClassName="max-lg:sr-only" onSyncNow={onSync} />}
     </header>
   );
 }

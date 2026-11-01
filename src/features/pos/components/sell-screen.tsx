@@ -634,6 +634,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     <div className="flex h-dvh flex-col bg-background">
       <PosTopBar
         pos={pos}
+        isDevice={till.isDevice}
         onSync={() => setDialog("sync")}
         onLock={till.lock}
         onReceipts={() => setDialog("receipts")}

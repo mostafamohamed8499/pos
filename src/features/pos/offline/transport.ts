@@ -113,6 +113,8 @@ export type PullAnswer = {
   members: Array<{
     member_id: string; user_id: string; name: string | null; role: "owner" | "manager" | "cashier";
     key_id: string | null; wrapped: { salt: string; iv: string; ct: string; iter: number } | null;
+    /** The PIN was set by someone else: the member chooses a new one before selling. */
+    must_change?: boolean;
   }>;
   /** Owner/manager keys enrolled on this register that still work. */
   till_keys: Array<{ key_id: string; member_id: string }>;
@@ -217,6 +219,20 @@ export const transport = {
       p_device_id: p.deviceId,
       p_member_id: p.memberId,
       p_pin: p.pin,
+      p_secret: p.secret,
+      p_wrapped: p.wrapped as Json,
+    }),
+
+  /** A member replaces a PIN someone else set (online): the server checks the current PIN. */
+  changePinOnTill: (p: {
+    registerId: string; deviceId: string; memberId: string; oldPin: string; newPin: string; secret: string; wrapped: unknown;
+  }) =>
+    rpc<{ ok: boolean; key_id?: string; reason?: string }>("change_pin_on_till", {
+      p_register_id: p.registerId,
+      p_device_id: p.deviceId,
+      p_member_id: p.memberId,
+      p_old_pin: p.oldPin,
+      p_new_pin: p.newPin,
       p_secret: p.secret,
       p_wrapped: p.wrapped as Json,
     }),
