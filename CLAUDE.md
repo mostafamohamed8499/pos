@@ -241,7 +241,12 @@ docs/phase1-plan.md    approved Phase 1 plan
 ## Git workflow
 
 - **One branch per phase**, named `phase-N-<topic>` (e.g. `phase-3-sell-screen`), cut from an up-to-date `main`.
-- Work and commit on the phase branch. When the phase is done (all checks green: `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build`, browser run-through, independent review), merge it into `main` and push `main` to `origin` (private GitHub repo).
+- Work and commit on the phase branch. When the phase is done (all checks green: `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build`, the full Playwright suite below, browser run-through, independent review), merge it into `main` and push `main` to `origin` (private GitHub repo).
+- **Merge gate (no exceptions):** before any merge into `main`, run the **full** Playwright suite (`pnpm test:e2e`, never a `-g` subset) against a **fresh production build** of the branch's current code, with **no leftover servers**:
+  1. stop every dev/prod server of this repo (`lsof -ti tcp:3000,3100` must print nothing);
+  2. `pnpm build`, then `pnpm db:reset` (Docker and local Supabase running);
+  3. `pnpm test:e2e` (Playwright starts its own `next start -p 3100`; the config refuses to reuse a server already on the port).
+  Any code change after the run means running it again. A phase is **not done** until this passes; report failures and their fixes before merging.
 - Never commit directly to `main`.
 
 ## Local dev accounts (seed, local only)

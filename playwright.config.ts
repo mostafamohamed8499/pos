@@ -18,7 +18,8 @@ export default defineConfig({
   webServer: {
     command: "pnpm start -p 3100",
     url: "http://localhost:3100/login",
-    reuseExistingServer: true,
+    // Never a leftover server: it may be serving an older build (merge gate in CLAUDE.md).
+    reuseExistingServer: false,
     timeout: 120_000,
   },
 });
