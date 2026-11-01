@@ -1,6 +1,6 @@
 import { lineGross } from "../cart/cart-reducer";
 import type { SaleRow } from "../offline/db";
-import type { PaymentMethod } from "../payments";
+import type { TenderMethod } from "../payments";
 import { priceOrder } from "@/lib/pricing";
 
 // Printer-independent receipt content. The 80 mm HTML view renders it today; an ESC/POS
@@ -36,7 +36,7 @@ export type ReceiptData = {
   discountTotal: number;
   taxTotal: number;
   total: number;
-  payments: Array<{ method: PaymentMethod; amount: number; tendered: number | null; reference: string | null }>;
+  payments: Array<{ method: TenderMethod; amount: number; tendered: number | null; reference: string | null }>;
   changeDue: number;
 };
 

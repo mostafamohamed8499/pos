@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/types/database";
+import type { RolePermissions } from "@/lib/permissions";
 
 // Every call the till makes to the server while syncing. Each answer is sorted into what the
 // sync engine needs to decide: done, try again later (network, server busy), sign in again
@@ -52,6 +53,18 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<Outcom
 }
 
 export type SaleAnswer = { order_id: string; receipt_number: string; replayed: boolean; flags?: number };
+export type ReturnAnswer = { return_id: string | null; receipt_number: string | null; total?: number; replayed: boolean; dismissed?: boolean };
+export type CloseAnswer = { shift_id: string; replayed: boolean; counted_cash: number; expected_cash: number; variance: number; variance_status: string };
+
+/** A receipt found online (another register or branch): what is left to return on each line. */
+export type FoundOrder = {
+  order: { id: string; client_uuid: string; receipt_number: string; store_id: string; completed_at: string; total: number;
+    returned_total: number; seller_name: string | null };
+  items: Array<{ id: string; line: number; variant_id: string; name_ar: string; name_en: string | null; sell_by: "unit" | "weight";
+    quantity: number; unit_price: number; line_total: number; tax_amount: number; returned_quantity: number;
+    returned_amount: number; returned_tax: number }>;
+  refundable: Record<string, number>;
+};
 export type HeldAnswer = { ok: boolean; reason?: string; version?: number };
 
 export type PullAnswer = {
@@ -75,16 +88,27 @@ export type PullAnswer = {
     status: "held" | "resumed" | "discarded" | "sold"; version: number; parked_at: string;
   }>;
   org: {
-    id: string; name: string; max_cashier_discount_bp: number; prices_include_tax: boolean; sync_alert_hours: number;
+    id: string; name: string; prices_include_tax: boolean; sync_alert_hours: number;
     max_offline_approval_bp: number; max_offline_approval_amount: number;
+    shift_variance_threshold: number; return_window_days: number;
   };
+  permissions: RolePermissions[];
+  /** What was returned (on any register) against this register's sales of the last 30 days. */
+  returned: Array<{
+    id: string; return_client_uuid: string; order_client_uuid: string; order_item_id: string; line: number;
+    quantity: number; amount: number; tax_amount: number;
+  }>;
+  last_return_seq: number;
+  last_z_seq: number;
   store: {
     id: string; name: string; code: string; phone: string | null; address: string | null; receipt_header: string | null;
     receipt_footer: string | null; scale_barcode: unknown; is_active: boolean;
   };
   register: { id: string; name: string; code: string; is_active: boolean };
   last_seq: number;
-  shift: { id: string; opened_at: string; opened_by_name: string | null } | null;
+  shift: {
+    id: string; opened_at: string; opened_by_name: string | null; cashier_member_id: string | null; opening_cash: number;
+  } | null;
   device: { device_id: string; last_seen_at: string } | null;
   members: Array<{
     member_id: string; user_id: string; name: string | null; role: "owner" | "manager" | "cashier";
@@ -97,13 +121,37 @@ export type PullAnswer = {
 export const transport = {
   completeOrder: (payload: Record<string, unknown>) => rpc<SaleAnswer>("complete_order", { p_order: payload as Json }),
 
-  openShift: (p: { registerId: string; openingCash: number; clientUuid: string; shiftId: string }) =>
+  openShift: (p: { registerId: string; openingCash: number; clientUuid: string; shiftId: string; actor?: Record<string, unknown> }) =>
     rpc<string>("open_shift", {
       p_register_id: p.registerId,
       p_opening_cash: p.openingCash,
       p_client_uuid: p.clientUuid,
       p_shift_id: p.shiftId,
+      p_actor: (p.actor ?? null) as Json,
     }),
+
+  closeShift: (payload: Record<string, unknown>) => rpc<CloseAnswer>("close_shift", { p: payload as Json }),
+  recordCashMovement: (payload: Record<string, unknown>) => rpc<{ id: string; replayed: boolean }>("record_cash_movement", { p: payload as Json }),
+  completeReturn: (payload: Record<string, unknown>) => rpc<ReturnAnswer>("complete_return", { p: payload as Json }),
+  completeExchange: (payload: Record<string, unknown>) =>
+    rpc<{ sale?: SaleAnswer; return?: ReturnAnswer; dismissed?: boolean }>("complete_exchange", { p: payload as Json }),
+  recordPosEvents: (payload: Record<string, unknown>) => rpc<{ recorded: number }>("record_pos_events", { p: payload as Json }),
+  findOrderForReturn: (storeId: string, receiptNumber: string) =>
+    rpc<FoundOrder | null>("find_order_for_return", { p_store_id: storeId, p_receipt_number: receiptNumber }),
+
+  /** Uploads a receipt photo of a synced cash movement, then links it (once). */
+  async attachCashPhoto(p: { orgId: string; storeId: string; movementId: string; blob: Blob }): Promise<Outcome<null>> {
+    try {
+      const supabase = client();
+      const path = `${p.orgId}/${p.storeId}/cash/${p.movementId}.webp`;
+      const up = await supabase.storage.from("cash-receipts").upload(path, p.blob, { contentType: "image/webp", upsert: false });
+      // Uploaded before (a retry after a lost answer): link it anyway.
+      if (up.error && !/exists|duplicate/i.test(up.error.message)) return { ok: false, kind: "transient", hint: null, detail: up.error.message };
+      return rpc<null>("attach_cash_movement_photo", { p_id: p.movementId, p_path: path });
+    } catch {
+      return { ok: false, kind: "network", hint: null, detail: null };
+    }
+  },
 
   /** A customer added on the till. A phone already on file returns that customer's id. */
   async addCustomer(c: { id: string; orgId: string; name: string; phone: string | null }): Promise<Outcome<{ id: string }>> {
@@ -131,8 +179,8 @@ export const transport = {
   updateHeld: (req: Record<string, unknown>, action: "resume" | "discard") =>
     rpc<HeldAnswer>("update_held_order", { p_req: req as Json, p_action: action }),
 
-  reportFailure: (payload: Record<string, unknown>, hint: string | null, detail: string | null) =>
-    rpc<null>("report_sync_failure", { p_payload: payload as Json, p_hint: hint, p_detail: detail }),
+  reportFailure: (payload: Record<string, unknown>, hint: string | null, detail: string | null, kind = "sale") =>
+    rpc<null>("report_sync_failure", { p_payload: payload as Json, p_hint: hint, p_detail: detail, p_kind: kind }),
 
   pull: (registerId: string, since: string, upper: string | null, after: Record<string, unknown> | null) =>
     rpc<PullAnswer>("pos_sync_pull", { p_register_id: registerId, p_since: since, p_upper: upper, p_after: after as Json, p_limit: 1000 }),
@@ -181,6 +229,20 @@ export const transport = {
       p_approver_member_id: p.approverMemberId,
       p_pin: p.pin,
       p_amount: p.amount,
+    }),
+
+  /** Any Phase 5 approval checked by the server (online): kind = permission key or "variance". */
+  requestKindApproval: (p: {
+    storeId: string; kind: string; subject: string; approverMemberId: string; pin: string; amount: number; binding?: string | null;
+  }) =>
+    rpc<{ ok: boolean; approval_id?: string; reason?: string }>("request_approval", {
+      p_store_id: p.storeId,
+      p_kind: p.kind,
+      p_subject: p.subject,
+      p_approver_member_id: p.approverMemberId,
+      p_pin: p.pin,
+      p_amount: p.amount,
+      p_binding: p.binding ?? null,
     }),
 
   claim: (registerId: string, deviceId: string, force: boolean) =>

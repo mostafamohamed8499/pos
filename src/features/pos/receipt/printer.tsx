@@ -3,7 +3,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ReceiptData } from "./receipt-data";
+import { CashSlipView, type CashSlipData } from "./cash-slip-view";
 import { ReceiptView } from "./receipt-view";
+import { ReturnReceiptView, type ReturnReceiptData } from "./return-receipt-view";
+import { ShiftReportView, type ShiftReportData } from "./shift-report-view";
+
+/** A sale receipt, a return receipt, an X/Z shift report or a cash in/out slip: all 80 mm. */
+export type PrintJob =
+  | ReceiptData
+  | { kind: "return"; data: ReturnReceiptData }
+  | { kind: "shift"; data: ShiftReportData }
+  | { kind: "cash"; data: CashSlipData };
+
+export function PrintView({ job }: { job: PrintJob }) {
+  if ("kind" in job && job.kind === "return") return <ReturnReceiptView data={job.data} />;
+  if ("kind" in job && job.kind === "shift") return <ShiftReportView data={job.data} />;
+  if ("kind" in job && job.kind === "cash") return <CashSlipView data={job.data} />;
+  return <ReceiptView data={job as ReceiptData} />;
+}
 
 /**
  * Anything that can output a receipt. Today: the browser print dialog (80 mm page).
@@ -12,7 +29,7 @@ import { ReceiptView } from "./receipt-view";
  * openDrawer() for the cash drawer kick (ESC p).
  */
 export interface ReceiptPrinter {
-  print(receipt: ReceiptData): Promise<void>;
+  print(job: PrintJob): Promise<void>;
   openDrawer?(): Promise<void>;
 }
 
@@ -21,7 +38,7 @@ export interface ReceiptPrinter {
  * Returns the printer plus the element to mount once in the page.
  */
 export function useBrowserPrinter(): { printer: ReceiptPrinter; element: React.ReactNode } {
-  const [job, setJob] = useState<{ data: ReceiptData; done: () => void } | null>(null);
+  const [job, setJob] = useState<{ data: PrintJob; done: () => void } | null>(null);
   const jobRef = useRef(job);
   useEffect(() => {
     jobRef.current = job;
@@ -43,7 +60,7 @@ export function useBrowserPrinter(): { printer: ReceiptPrinter; element: React.R
   }, [job]);
 
   const print = useCallback(
-    (data: ReceiptData) =>
+    (data: PrintJob) =>
       new Promise<void>((resolve) => {
         jobRef.current?.done();
         setJob({ data, done: resolve });
@@ -54,7 +71,7 @@ export function useBrowserPrinter(): { printer: ReceiptPrinter; element: React.R
   const element = job
     ? createPortal(
         <div id="pos-print" aria-hidden>
-          <ReceiptView data={job.data} />
+          <PrintView job={job.data} />
         </div>,
         document.body,
       )

@@ -665,7 +665,7 @@ select is(tests.update_count('register_counters', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaa
 select tests.logout();
 
 select ok(not has_function_privilege('anon', 'public.complete_order(jsonb)', 'execute'), 'anon cannot complete orders');
-select ok(not has_function_privilege('anon', 'public.open_shift(uuid, bigint, uuid, uuid)', 'execute'), 'anon cannot open shifts');
+select ok(not has_function_privilege('anon', 'public.open_shift(uuid, bigint, uuid, uuid, jsonb)', 'execute'), 'anon cannot open shifts');
 select ok(not has_function_privilege('anon', 'public.request_discount_approval(uuid, uuid, uuid, text, bigint)', 'execute'),
   'anon cannot request approvals');
 select ok(not has_function_privilege('anon', 'public.pos_variants(uuid, text, uuid, integer, integer)', 'execute'),

@@ -9,9 +9,12 @@ export const PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "instapay", "wa
 /** Cash handed over may exceed what's due by at most 2,000 EGP. */
 export const MAX_CASH_OVER = 200_000;
 
+/** "exchange": credit from a return applied to the new sale of an exchange (never cash). */
+export type TenderMethod = PaymentMethod | "exchange";
+
 export type TenderLine = {
   clientUuid: string;
-  method: PaymentMethod;
+  method: TenderMethod;
   amount: number;
   /** Cash only: what the customer handed over. */
   tendered: number | null;

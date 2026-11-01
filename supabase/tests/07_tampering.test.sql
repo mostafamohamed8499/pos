@@ -63,21 +63,20 @@ select tests.logout();
 -- ---------------------------------------------------------------------------
 select tests.login_as('33333333-3333-3333-3333-333333333333');
 
+-- Phase 5: shifts are written only by open_shift / close_shift (no UPDATE privilege at all).
 select throws_ok($$ update public.shifts set expected_cash = 500
   where id = 'a5f00000-0000-0000-0000-000000000001' $$,
-  'P0001', null, 'cashier cannot set expected cash');
+  '42501', null, 'cashier cannot set expected cash');
 select throws_ok($$ update public.shifts set opening_cash = 0
   where id = 'a5f00000-0000-0000-0000-000000000001' $$,
-  'P0001', null, 'cashier cannot change opening cash');
+  '42501', null, 'cashier cannot change opening cash');
 select throws_ok($$ update public.shifts set status = 'closed', closed_at = now(), counted_cash = 500,
-  closed_by = '11111111-1111-1111-1111-111111111111' where id = 'a5f00000-0000-0000-0000-000000000001' $$,
-  'P0001', null, 'cashier cannot close a shift in someone else''s name');
-select lives_ok($$ update public.shifts set status = 'closed', closed_at = now(), counted_cash = 50000,
   closed_by = '33333333-3333-3333-3333-333333333333' where id = 'a5f00000-0000-0000-0000-000000000001' $$,
-  'cashier can close their own shift with their count');
-select results_eq($$ with u as (update public.shifts set status = 'open', closed_at = null, closed_by = null, counted_cash = null
-  where id = 'a5f00000-0000-0000-0000-000000000001' returning 1) select count(*) from u $$,
-  $$ values (0::bigint) $$, 'cashier cannot reopen or edit a closed shift');
+  '42501', null, 'cashier cannot close a shift by hand (close_shift only)');
+select throws_ok($$ insert into public.shifts (org_id, store_id, register_id, opened_by, opening_cash)
+  values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a1000000-0000-0000-0000-000000000001',
+          'a1e00000-0000-0000-0000-000000000001', '33333333-3333-3333-3333-333333333333', 0) $$,
+  '42501', null, 'cashier cannot insert a shift by hand (open_shift only)');
 
 -- ---------------------------------------------------------------------------
 -- Cashier A: orders, lines, payments

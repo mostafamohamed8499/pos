@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { maxDiscountBp } from "@/lib/permissions";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { CloudOffIcon, MonitorSmartphoneIcon } from "lucide-react";
@@ -15,9 +16,14 @@ import { SyncEngine } from "../offline/sync-engine";
 import { TillContext, type Till } from "../offline/till-context";
 import { transport } from "../offline/transport";
 import type { PosContext } from "../types";
+import { loadAutoPrint } from "../parked";
+import { useBrowserPrinter } from "../receipt/printer";
+import type { ShiftReportData } from "../receipt/shift-report-view";
+import { CloseShiftDialog } from "./close-shift-dialog";
 import { LockScreen } from "./lock-screen";
 import { SellScreen } from "./sell-screen";
 import { OpenShiftCard } from "./setup";
+import { ShiftReportDialog } from "./shift-report-dialog";
 
 export type TillSession = { userId: string; name: string | null; canForce: boolean };
 
@@ -37,6 +43,18 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
   const [attempt, setAttempt] = useState(0);
   const [locked, setLocked] = useState(false);
   const [, setUnlocks] = useState(0);
+  const [zReport, setZReport] = useState<ShiftReportData | null>(null);
+  const [handover, setHandover] = useState(false);
+  const { printer, element: printElement } = useBrowserPrinter();
+  // The drawer just closed here (a handover): the next one usually opens with its count.
+  const lastClosed = useLive(
+    async () => {
+      const c = await db.closedShifts.orderBy("closedAt").last();
+      return c && Date.now() - Date.parse(c.closedAt) < 12 * 3_600_000 ? c : undefined;
+    },
+    [db],
+    undefined,
+  );
 
   useEffect(() => {
     let live = true;
@@ -89,6 +107,14 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
     forgetKeys();
     setLocked(true);
   }, []);
+  const onShiftClosed = useCallback(
+    (z: ShiftReportData) => {
+      setHandover(false);
+      setZReport(z);
+      if (loadAutoPrint()) void printer.print({ kind: "shift", data: z });
+    },
+    [printer],
+  );
 
   if (!boot) return <Centered busy text={t("starting")} />;
   if (boot.status === "needsOnline") {
@@ -192,7 +218,14 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
     sessionMemberId: sessionMember.memberId,
     actor: { memberId: actor.memberId, userId: actor.userId, name: actor.name, role: actor.role },
     lock,
+    onShiftClosed,
   };
+  const zDialog = (
+    <>
+      <ShiftReportDialog data={zReport} onClose={() => setZReport(null)} onPrint={(z) => void printer.print({ kind: "shift", data: z })} />
+      {printElement}
+    </>
+  );
 
   if (!config.shift) {
     return (
@@ -200,11 +233,50 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
         <OpenShiftCard
           registerName={config.register.name}
           storeName={config.store.name}
+          defaultCash={lastClosed?.counted ?? null}
           onOpen={async (openingCash) => {
-            await queueOpenShift(db, registerId, openingCash, actor.name);
+            await queueOpenShift(db, registerId, openingCash, actor, sessionMember.memberId);
             engine.kick();
           }}
         />
+        {zDialog}
+      </TillContext.Provider>
+    );
+  }
+
+  // One shift = one cashier's drawer: another cashier counts it first (a handover). Owners and
+  // managers may ring up on it, approve or return without one.
+  const drawerOwner = config.shift.cashierMemberId;
+  if (actor.role === "cashier" && drawerOwner && drawerOwner !== actor.memberId) {
+    const ownerName = members.find((m) => m.memberId === drawerOwner)?.name ?? config.shift.openedByName;
+    return (
+      <TillContext.Provider value={till}>
+        <Message
+          icon={<MonitorSmartphoneIcon className="size-5" />}
+          title={t("handoverTitle", { name: ownerName ?? "—" })}
+          description={t("handoverDescription", { name: ownerName ?? "—" })}
+          action={
+            <div className="flex flex-col gap-2">
+              <Button onClick={() => setHandover(true)}>{t("handoverCount")}</Button>
+              <Button variant="outline" onClick={lock}>
+                {t("handoverSwitch", { name: ownerName ?? "—" })}
+              </Button>
+            </div>
+          }
+        />
+        <CloseShiftDialog
+          open={handover}
+          cashierName={ownerName}
+          onClose={() => setHandover(false)}
+          onClosed={(row, totals) =>
+            onShiftClosed({
+              kind: "z", zNumber: row.zNumber, orgName: config.org.name, storeName: config.store.name, registerName: config.register.name,
+              cashierName: ownerName, openedAt: row.openedAt, printedAt: row.closedAt, totals, counted: row.counted,
+              approvedByName: row.approvedByName, pendingApproval: row.pendingApproval,
+            })
+          }
+        />
+        {zDialog}
       </TillContext.Provider>
     );
   }
@@ -224,9 +296,14 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
       scaleFormat: config.store.scaleFormat,
     },
     register: { id: config.register.id, name: config.register.name, code: config.register.code },
-    shift: { id: config.shift.id, openedAt: config.shift.openedAt, openedByName: config.shift.openedByName },
+    shift: {
+      id: config.shift.id,
+      openedAt: config.shift.openedAt,
+      openedByName: config.shift.openedByName,
+      cashierMemberId: config.shift.cashierMemberId,
+    },
     user: { id: actor.userId, memberId: actor.memberId, name: actor.name },
-    maxCashierDiscountBp: config.org.maxCashierDiscountBp,
+    maxDiscountBp: maxDiscountBp(config.permissions ?? [], actor.role),
     pricesIncludeTax: config.org.pricesIncludeTax,
     categories: categories.map((c) => ({ id: c.id, nameAr: c.nameAr, nameEn: c.nameEn })),
   };
@@ -235,6 +312,7 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
     <TillContext.Provider value={till}>
       {/* Remount on seller or shift change: the open cart belongs to the member selling. */}
       <SellScreen key={`${actor.memberId}:${config.shift.id}`} pos={pos} />
+      {zDialog}
     </TillContext.Provider>
   );
 }

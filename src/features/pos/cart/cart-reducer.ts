@@ -1,4 +1,5 @@
 import { gramsForPrice, priceOrder, weightGross, type Discount, type PricedOrder } from "@/lib/pricing";
+import type { KindApproval } from "../offline/outbox";
 import type { PosCustomer, PosVariant } from "../types";
 
 // The cart is pure state: every change goes through this reducer, so it can be unit-tested,
@@ -12,6 +13,8 @@ export type CartLine = {
   discount: Discount | null;
   /** Set for scale-printed labels: the quantity comes from the label and can't be edited. */
   scale: { barcode: string; price: number | null } | null;
+  /** A price the member typed instead of the catalog's (per piece or per kg), with the price_override permission. */
+  priceOverride?: number | null;
 };
 
 /** The member a cart belongs to (id = their user id). Only its owner sells it (others need a manager approval to take it over). */
@@ -35,6 +38,8 @@ export type Cart = {
   note: string;
   /** Manager approval for this cart's discounts; cleared whenever discounts or lines change. */
   approval: CartApproval | null;
+  /** Approval of this cart's price overrides (when the role needs one). */
+  overrideApproval?: KindApproval | null;
   startedAt: string;
 };
 
@@ -42,6 +47,8 @@ export type CartAction =
   | { type: "add"; variant: PosVariant; quantity: number; key: string; scale?: CartLine["scale"] }
   | { type: "setQuantity"; key: string; quantity: number }
   | { type: "setLineDiscount"; key: string; discount: Discount | null }
+  | { type: "setPriceOverride"; key: string; price: number | null }
+  | { type: "setOverrideApproval"; approval: KindApproval | null }
   | { type: "remove"; key: string }
   | { type: "setOrderDiscount"; discount: Discount | null }
   | { type: "setCustomer"; customer: PosCustomer | null }
@@ -62,9 +69,13 @@ export function emptyCart(clientUuid: string, startedAt: string, owner: CartOwne
 /** Price of a line before discounts. */
 export function lineGross(line: CartLine): number {
   if (line.scale?.price != null) return line.scale.price;
-  return line.variant.sellBy === "unit"
-    ? line.quantity * line.variant.unitPrice
-    : weightGross(line.quantity, line.variant.unitPrice);
+  const price = lineUnitPrice(line);
+  return line.variant.sellBy === "unit" ? line.quantity * price : weightGross(line.quantity, price);
+}
+
+/** What the line charges per piece (or per kg): the override when there is one. */
+export function lineUnitPrice(line: CartLine): number {
+  return line.priceOverride ?? line.variant.unitPrice;
 }
 
 export function priceCart(cart: Cart, pricesIncludeTax: boolean): PricedOrder {
@@ -123,6 +134,18 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
         approval: null,
         lines: cart.lines.map((l) => (l.key === action.key ? { ...l, discount: action.discount } : l)),
       };
+    case "setPriceOverride":
+      return {
+        ...cart,
+        approval: null,
+        lines: cart.lines.map((l) =>
+          l.key === action.key && !l.scale && (action.price === null || (Number.isSafeInteger(action.price) && action.price >= 0))
+            ? { ...l, priceOverride: action.price === l.variant.unitPrice ? null : action.price }
+            : l,
+        ),
+      };
+    case "setOverrideApproval":
+      return { ...cart, overrideApproval: action.approval };
     case "remove":
       return { ...cart, approval: null, lines: cart.lines.filter((l) => l.key !== action.key) };
     case "setOrderDiscount":
@@ -151,7 +174,7 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
     case "load":
       return action.cart;
     case "rekey":
-      return { ...cart, clientUuid: action.clientUuid, approval: null };
+      return { ...cart, clientUuid: action.clientUuid, approval: null, overrideApproval: null };
     case "takeOver":
       return { ...cart, owner: action.owner, approval: null };
     case "clear":

@@ -4,7 +4,22 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { BoxesIcon, FolderTreeIcon, HomeIcon, PackageIcon, RefreshCwIcon, SettingsIcon, ShoppingCartIcon, TriangleAlertIcon, UploadIcon, type LucideIcon } from "lucide-react";
+import {
+  BoxesIcon,
+  FolderTreeIcon,
+  HomeIcon,
+  KeyRoundIcon,
+  PackageIcon,
+  RefreshCwIcon,
+  ScrollTextIcon,
+  SettingsIcon,
+  ShieldAlertIcon,
+  ShoppingCartIcon,
+  TriangleAlertIcon,
+  UploadIcon,
+  WalletIcon,
+  type LucideIcon,
+} from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -20,15 +35,17 @@ import {
 } from "@/components/ui/sidebar";
 import { useDirection } from "@/components/ui/direction";
 
-type NavItem = { href: string; label: string; icon: LucideIcon; editorOnly?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; editorOnly?: boolean; ownerOnly?: boolean };
 
 export function AppSidebar({
   orgName,
   canEdit,
+  isOwner = false,
   hasStoredPreference,
 }: {
   orgName: string;
   canEdit: boolean;
+  isOwner?: boolean;
   /** True once the user has opened/collapsed the sidebar (cookie set). */
   hasStoredPreference: boolean;
 }) {
@@ -43,7 +60,7 @@ export function AppSidebar({
     if (!hasStoredPreference && window.matchMedia("(max-width: 1023px)").matches) setOpen(false);
   }, [hasStoredPreference, setOpen]);
 
-  const groups: Array<{ label: string; items: NavItem[] }> = [
+  const allGroups: Array<{ label: string; items: NavItem[] }> = [
     {
       label: "",
       items: [
@@ -67,14 +84,28 @@ export function AppSidebar({
       ],
     },
     {
+      label: t("control"),
+      items: [
+        { href: "/shifts", label: t("shifts"), icon: WalletIcon, editorOnly: true },
+        { href: "/loss-prevention", label: t("lossPrevention"), icon: ShieldAlertIcon, editorOnly: true },
+        { href: "/audit", label: t("audit"), icon: ScrollTextIcon, editorOnly: true },
+      ],
+    },
+    {
       label: t("settings"),
       items: [
         { href: "/sync", label: t("sync"), icon: RefreshCwIcon, editorOnly: true },
+        { href: "/settings/permissions", label: t("permissions"), icon: KeyRoundIcon, ownerOnly: true },
         // Every member sets their own PIN here; the rest of the page is for owners/managers.
         { href: "/settings/pos", label: t("posSettings"), icon: SettingsIcon },
       ],
     },
   ];
+
+  // What this member may open; a group with nothing left is not shown.
+  const groups = allGroups
+    .map((g) => ({ ...g, items: g.items.filter((item) => (canEdit || !item.editorOnly) && (isOwner || !item.ownerOnly)) }))
+    .filter((g) => g.items.length > 0);
 
   // Longest matching prefix wins, so /products/import doesn't also highlight /products.
   const allHrefs = groups.flatMap((g) => g.items.map((i) => i.href));
@@ -95,18 +126,16 @@ export function AppSidebar({
             {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
             <SidebarGroupContent>
               <SidebarMenu>
-                {group.items
-                  .filter((item) => canEdit || !item.editorOnly)
-                  .map((item) => (
-                    <SidebarMenuItem key={item.href}>
-                      <SidebarMenuButton asChild isActive={item.href === activeHref} tooltip={item.label}>
-                        <Link href={item.href} onClick={() => setOpenMobile(false)}>
-                          <item.icon />
-                          <span>{item.label}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
+                {group.items.map((item) => (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton asChild isActive={item.href === activeHref} tooltip={item.label}>
+                      <Link href={item.href} onClick={() => setOpenMobile(false)}>
+                        <item.icon />
+                        <span>{item.label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

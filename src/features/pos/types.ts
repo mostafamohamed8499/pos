@@ -36,10 +36,11 @@ export type PosContext = {
   store: { id: string; name: string; code: string; phone: string | null; address: string | null;
     receiptHeader: string | null; receiptFooter: string | null; scaleFormat: unknown };
   register: { id: string; name: string; code: string };
-  shift: { id: string; openedAt: string; openedByName: string | null };
+  shift: { id: string; openedAt: string; openedByName: string | null; cashierMemberId: string | null };
   /** The member selling now (signed in, or unlocked with their PIN): owner of the open cart. */
   user: { id: string; memberId: string; name: string | null };
-  maxCashierDiscountBp: number;
+  /** The selling member's discount limit (basis points of the subtotal) from the permission matrix. */
+  maxDiscountBp: number;
   pricesIncludeTax: boolean;
   categories: PosCategory[];
 };

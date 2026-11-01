@@ -44,6 +44,7 @@ export function FailureRow({ failure }: { failure: SyncFailure }) {
     <li className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">{failure.registerName}</span>
+        <span>{t(`failures.kinds.${failure.kind}` as "failures.kinds.sale")}</span>
         {failure.receiptSeq !== null && <span dir="ltr">#{failure.receiptSeq}</span>}
         {failure.total !== null && <span>{formatEgp(failure.total, locale)}</span>}
         <span className="text-destructive">{tErrors(errorKey(failure.hint, "x"))}</span>

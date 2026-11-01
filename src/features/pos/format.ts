@@ -44,6 +44,12 @@ export function formatDiscount(d: Discount, locale: Locale): string {
 /** complete_order / approval error hints that have their own message under pos.errors. */
 export const KNOWN_ERRORS = [
   "not_allowed",
+  "not_permitted",
+  "over_return",
+  "invalid_refund",
+  "order_not_found",
+  "drawer_handover",
+  "already_closed",
   "register_unavailable",
   "shift_not_open",
   "variant_unavailable",

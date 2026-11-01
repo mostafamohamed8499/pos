@@ -108,7 +108,12 @@
     "sell": "Sell",
     "settings": "Settings",
     "posSettings": "Point of sale",
-    "sync": "Sync"
+    "sync": "Sync",
+    "control": "Control",
+    "shifts": "Shifts",
+    "lossPrevention": "Loss prevention",
+    "audit": "Audit log",
+    "permissions": "Permissions"
   },
   "store": {
     "switch": "Branch",
@@ -416,7 +421,9 @@
       "cash": "Cash",
       "card": "Card",
       "instapay": "InstaPay",
-      "wallet": "Wallet"
+      "wallet": "Wallet",
+      "exchange": "Exchange credit",
+      "other": "Other"
     },
     "payment": {
       "total": "Total {amount}",
@@ -527,7 +534,8 @@
       "quantity": "Increase/decrease quantity",
       "edit": "Edit line",
       "remove": "Remove line",
-      "close": "Close dialog"
+      "close": "Close dialog",
+      "return": "Return / exchange"
     },
     "setup": {
       "title": "Set up this device",
@@ -593,7 +601,13 @@
       "gone": "The held order no longer exists.",
       "customer_rejected": "The server didn't accept the customer.",
       "unknown_device": "This device isn't registered on this register.",
-      "too_many": "Too many waiting items on this register."
+      "too_many": "Too many waiting items on this register.",
+      "not_permitted": "You don't have permission for this.",
+      "over_return": "That is more than is left to return on this receipt.",
+      "invalid_refund": "The refund doesn't match what was paid that way.",
+      "order_not_found": "The original sale isn't on the server yet.",
+      "drawer_handover": "This drawer belongs to another cashier: count it to hand over first.",
+      "already_closed": "This shift was already closed."
     },
     "scanIgnored": "Scan ignored during payment.",
     "tab": {
@@ -618,7 +632,11 @@
       "moveHere": "Move the register to this device",
       "askManager": "Ask an owner or manager to move the register to this device.",
       "noAccessTitle": "No access to this branch",
-      "noAccessDescription": "Your account is no longer on this branch's staff. Ask the owner to add you."
+      "noAccessDescription": "Your account is no longer on this branch's staff. Ask the owner to add you.",
+      "handoverTitle": "The drawer belongs to {name}",
+      "handoverDescription": "One drawer per cashier. Count {name}'s drawer to hand it over, then open your own.",
+      "handoverCount": "Count the drawer",
+      "handoverSwitch": "Switch to {name}"
     },
     "lock": {
       "title": "Who is selling?",
@@ -665,7 +683,12 @@
         "open_shift": "Shift opened",
         "customer": "New customer",
         "held_save": "Held order",
-        "held_update": "Held order resumed or discarded"
+        "held_update": "Held order resumed or discarded",
+        "close_shift": "Shift closed",
+        "cash_movement": "Cash in/out",
+        "return": "Return",
+        "exchange": "Exchange",
+        "pos_events": "Drawer event"
       },
       "status": {
         "pending": "Waiting",
@@ -676,7 +699,167 @@
       "signOutBlockedTitle": "You can't sign out yet",
       "signOutBlockedDescription": "This device has {pending} changes not sent yet and {failed} refused. Sign out once they're sent, or they stay on this device only. Don't clear browser data."
     },
-    "alreadySold": "This order was already sold ({number}). It wasn't recorded again."
+    "alreadySold": "This order was already sold ({number}). It wasn't recorded again.",
+    "overridePrice": "Price (instead of the list price)",
+    "overridePricePerKg": "Price per kg (instead of the list price)",
+    "returnsDone": "Refunded {amount}",
+    "drawer": {
+      "menu": "Drawer",
+      "xReport": "X-report (shift so far)",
+      "cash": "Cash in / out",
+      "noSale": "Open drawer (no sale)",
+      "closeShift": "End shift"
+    },
+    "voids": {
+      "lineDescription": "Removing an item needs a manager.",
+      "cartDescription": "Cancelling the order needs a manager.",
+      "overrideDescription": "Changing a price needs a manager.",
+      "noSaleDescription": "Opening the drawer without a sale needs a manager.",
+      "noSaleLogged": "Drawer opened (recorded).",
+      "xReportDescription": "Seeing the shift totals needs a manager.",
+      "reprintDescription": "Reprinting a receipt needs a manager."
+    },
+    "exchange": {
+      "started": "Add the new items, then pay: the return's credit is applied.",
+      "banner": "Exchange for receipt {number}: credit {amount}",
+      "noReceipt": "without receipt",
+      "cancel": "Cancel exchange",
+      "giveBack": "Give the customer {amount} in cash."
+    },
+    "returns": {
+      "button": "Return",
+      "title": "Return or exchange",
+      "titleFor": "Return · {number}",
+      "noReceiptTitle": "Return without a receipt",
+      "description": "Scan the receipt barcode, type its number, or pick a recent sale.",
+      "soldBy": "Sold {date} by {name}",
+      "receiptPlaceholder": "Receipt number, e.g. MAIN-R1-000123",
+      "receiptNumber": "Receipt number",
+      "find": "Find",
+      "recent": "Recent sales on this register",
+      "noRecent": "No sales yet.",
+      "withoutReceipt": "Return without a receipt",
+      "late": "After the {days}-day return window: needs a manager",
+      "item": "Item",
+      "left": "Left to return",
+      "returnNow": "Return now",
+      "damaged": "Damaged",
+      "returnQty": "Quantity to return of {name}",
+      "grams": "g",
+      "pieces": "pcs",
+      "overReturn": "More than is left",
+      "damagedOf": "{name} is damaged",
+      "refundTo": "Refund to",
+      "original": "Original payment",
+      "cash": "Cash",
+      "originalUnavailable": "Can't refund this way: choose cash.",
+      "searchItem": "Search for the item",
+      "noReceiptCash": "Refunded in cash at today's price.",
+      "total": "Refund",
+      "needsApproval": "A manager will be asked to approve.",
+      "exchange": "Exchange",
+      "refund": "Refund",
+      "needsOnline": "This receipt is from another register: connect to the internet, or return without a receipt.",
+      "notFound": "No sale with receipt {code}.",
+      "approvalDescription": "Approve a refund of {amount} to the original payment.",
+      "approvalDescriptionCash": "Approve a refund of {amount} in cash from the drawer."
+    },
+    "returnReceipt": {
+      "title": "RETURN",
+      "exchangeTitle": "EXCHANGE · RETURN",
+      "number": "Return no.",
+      "original": "Original receipt",
+      "noReceipt": "No receipt",
+      "date": "Date",
+      "cashier": "Cashier",
+      "damaged": "damaged",
+      "total": "Refunded",
+      "approvedBy": "Approved by {name}"
+    },
+    "cash": {
+      "title": "Cash in / out",
+      "description": "Money put into or taken from the drawer, with the reason.",
+      "kind": "Type",
+      "kinds": {
+        "pay_in": "Pay in",
+        "pay_out": "Pay out",
+        "expense": "Expense"
+      },
+      "amount": "Amount (EGP)",
+      "reason": "Reason",
+      "presets": {
+        "float": "Change float",
+        "supplier": "Supplier",
+        "transport": "Transport",
+        "cleaning": "Cleaning",
+        "bank": "Bank deposit"
+      },
+      "photo": "Add a photo of the receipt (optional)",
+      "photoAdded": "Photo added",
+      "photoFailed": "Couldn't read the photo.",
+      "needsApproval": "Above your limit: a manager will be asked to approve.",
+      "save": "Save",
+      "saved": "Recorded.",
+      "approvalDescription": "Approve a drawer movement of {amount}.",
+      "printSlip": "Print slip"
+    },
+    "closeShift": {
+      "title": "Close the drawer of {name}",
+      "opened": "Opened {time}",
+      "countHint": "Count the cash in the drawer, note by note.",
+      "egp": "EGP",
+      "countOf": "How many {value} EGP",
+      "counted": "Counted",
+      "blind": "The expected amount isn't shown: count what is there.",
+      "next": "Next",
+      "terminalHint": "Compare with the card terminal and wallet apps (optional).",
+      "system": "System",
+      "terminal": "Terminal",
+      "terminalOf": "{method} on the terminal",
+      "back": "Back",
+      "close": "Close shift",
+      "mismatchRecount": "The count doesn't match. Please count again.",
+      "mismatchManager": "The count still doesn't match: a manager must approve it.",
+      "recount": "Count again",
+      "leavePending": "Close and leave for the manager",
+      "managerPin": "Manager PIN",
+      "approvalDescription": "Approve this drawer count."
+    },
+    "shiftReport": {
+      "xTitle": "X-REPORT (not closed)",
+      "zTitle": "Z-REPORT (end of shift)",
+      "register": "Register",
+      "cashier": "Cashier",
+      "opened": "Opened",
+      "printed": "Printed",
+      "sales": "Sales ({count})",
+      "returns": "Returns ({count})",
+      "discounts": "Discounts",
+      "opening": "Opening cash",
+      "cashSales": "Cash sales",
+      "cashRefunds": "Cash refunds",
+      "payIns": "Pay-ins",
+      "payOuts": "Pay-outs and expenses",
+      "expected": "Expected in drawer",
+      "counted": "Counted",
+      "variance": "Variance",
+      "over": "OVER",
+      "short": "SHORT",
+      "approvedBy": "Approved by {name}",
+      "pendingApproval": "Waiting for a manager's approval",
+      "events": "Voids {voids} · No-sale {noSale} · Price changes {overrides}",
+      "unsynced": "** {count} not synced yet **",
+      "print": "Print"
+    },
+    "cashSlip": {
+      "title": "{kind} SLIP",
+      "amount": "Amount",
+      "reason": "Reason",
+      "date": "Date",
+      "by": "By",
+      "approvedBy": "Approved by",
+      "signature": "Signature"
+    }
   },
   "posSettings": {
     "title": "POS settings",
@@ -728,7 +911,15 @@
       "retryFailed": "Still refused: {reason}",
       "dismiss": "Close with a note",
       "dismissNote": "Note (required)",
-      "dismissed": "Closed"
+      "dismissed": "Closed",
+      "kinds": {
+        "sale": "Sale",
+        "return": "Return",
+        "exchange": "Exchange",
+        "close_shift": "Shift close",
+        "cash_movement": "Cash in/out",
+        "pos_events": "Drawer event"
+      }
     },
     "flags": {
       "title": "To review",
@@ -743,7 +934,11 @@
         "receipt_number_conflict": "Repeated receipt number",
         "offline_approval": "Discount approved offline",
         "member_inactive": "Sold by someone no longer active",
-        "revoked_key": "PIN changed after the sale"
+        "revoked_key": "PIN changed after the sale",
+        "variance_pending": "Drawer count waiting for approval",
+        "closed_by_other": "Drawer counted by another cashier",
+        "other_cashier": "Sold on another cashier's drawer (offline)",
+        "approver_inactive": "Approved by someone who has left"
       }
     },
     "banner": {
@@ -768,5 +963,142 @@
       "mismatch": "The two PINs don't match.",
       "weak": "Weak PIN: avoid repeated or sequential digits."
     }
+  },
+  "controls": {
+    "from": "From",
+    "to": "To"
+  },
+  "permissions": {
+    "title": "Permissions",
+    "description": "What managers and cashiers may do. The system enforces it on every register, online and offline.",
+    "matrixTitle": "By role",
+    "matrixDescription": "Allowed, needs a manager's PIN, or never. The owner can do everything.",
+    "action": "Action",
+    "keys": {
+      "max_discount": "Max discount (%)",
+      "refund": "Refunds",
+      "return_no_receipt": "Returns without receipt or after the window",
+      "void_line": "Remove an item from the cart",
+      "void_cart": "Cancel a whole order",
+      "price_override": "Change a price",
+      "no_sale": "Open the drawer without a sale",
+      "reprint": "Reprint a receipt",
+      "view_shift_totals": "See shift totals (X-report)",
+      "cash_movement": "Cash in / out of the drawer"
+    },
+    "levels": {
+      "allow": "Allowed",
+      "approve": "Manager PIN",
+      "deny": "Never"
+    },
+    "limit": "Without approval up to (EGP)",
+    "noLimit": "No limit",
+    "limitHint": "Above the limit, an allowed refund or cash movement needs a manager's PIN.",
+    "settingsTitle": "Drawer and returns",
+    "varianceThreshold": "Drawer difference needing approval (EGP)",
+    "varianceThresholdHint": "A count off by more than this needs a manager to close the shift.",
+    "returnWindow": "Return window (days)",
+    "returnWindowHint": "After this, a return needs the \"without receipt\" permission.",
+    "invalid": "Check the highlighted values.",
+    "save": "Save permissions",
+    "saved": "Permissions saved. Registers get them on their next sync.",
+    "saveFailed": "Couldn't save the permissions."
+  },
+  "shifts": {
+    "title": "Shifts",
+    "description": "Drawers of {store}: counts, expected cash and differences.",
+    "status": "Status",
+    "statuses": {
+      "all": "All",
+      "open": "Open",
+      "closed": "Closed",
+      "pending": "Waiting for approval"
+    },
+    "empty": "No shifts in this period.",
+    "opened": "Opened",
+    "register": "Register",
+    "cashier": "Cashier",
+    "counted": "Counted",
+    "expected": "Expected",
+    "variance": "Difference",
+    "approvedBadge": "Approved",
+    "shiftTitle": "Shift of {name}",
+    "closedOffline": "closed offline",
+    "pendingTitle": "Difference of {amount} waiting for approval",
+    "approve": "Approve",
+    "approved": "Approved.",
+    "approveFailed": "Couldn't approve.",
+    "drawer": "Cash drawer",
+    "opening": "Opening cash",
+    "cashSales": "Cash sales",
+    "cashRefunds": "Cash refunds",
+    "payIns": "Pay-ins",
+    "payOuts": "Pay-outs and expenses",
+    "tenders": "Card and wallets",
+    "system": "System",
+    "terminal": "Terminal (typed)",
+    "summary": "{sales} sales ({salesTotal}) · {returns} returns ({returnsTotal}) · {voids} voids · {noSale} no-sale opens",
+    "movements": "Cash in / out",
+    "photo": "Receipt photo",
+    "zNumber": "Z-report"
+  },
+  "lossPrevention": {
+    "title": "Loss prevention",
+    "description": "Per member: voids, refunds, discounts, drawer opens without a sale, price changes and drawer differences.",
+    "store": "Branch",
+    "allStores": "All branches",
+    "register": "Register",
+    "allRegisters": "All registers",
+    "empty": "Nothing recorded in this period.",
+    "member": "Member",
+    "cols": {
+      "sales": "Sales",
+      "voids": "Voids",
+      "refunds": "Refunds",
+      "discounts": "Discounts",
+      "noSale": "No-sale",
+      "overrides": "Price changes",
+      "variance": "Drawer difference"
+    },
+    "voidLines": "{count} lines · {amount}",
+    "voidCarts": "{count} orders · {amount}",
+    "noReceiptLate": "{noReceipt} without receipt · {late} late",
+    "approved": "{count} approved",
+    "shortOver": "{shifts} shifts · short {short} · over {over}",
+    "pending": "{count} waiting for approval",
+    "eventsTitle": "Events ({count})",
+    "kind": "Kind",
+    "allKinds": "All kinds",
+    "kinds": {
+      "void_line": "Item removed",
+      "void_cart": "Order cancelled",
+      "no_sale": "Drawer opened (no sale)",
+      "reprint": "Receipt reprinted",
+      "price_override": "Price changed",
+      "refund": "Refund",
+      "discount": "Discount",
+      "variance": "Drawer difference"
+    },
+    "noEvents": "No events.",
+    "when": "When",
+    "amount": "Amount",
+    "ref": "Reference",
+    "approvedShort": "approved",
+    "openShift": "Open shift"
+  },
+  "audit": {
+    "title": "Audit log",
+    "descriptionOwner": "Every change to settings, catalog and sales records in your organization.",
+    "descriptionManager": "Changes in your branches, and your own actions.",
+    "entity": "Record",
+    "allEntities": "All records",
+    "action": "Action",
+    "allActions": "All actions",
+    "empty": "Nothing in this period.",
+    "when": "When",
+    "actor": "By",
+    "changes": "Changes",
+    "fields": "{count} fields",
+    "system": "System"
   }
 }

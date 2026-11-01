@@ -9,7 +9,8 @@ export default async function PosSettingsPage() {
   const t = await getTranslations("posSettings");
   const supabase = await createClient();
   const [orgRes, storeRes, keyRes] = await Promise.all([
-    supabase.from("organizations").select("max_cashier_discount_bp").eq("id", ctx.org.id).single(),
+    // The cashier discount limit is the cashier row of the permission matrix (/settings/permissions).
+    supabase.from("role_permissions").select("max_discount_bp").eq("org_id", ctx.org.id).eq("role", "cashier").single(),
     ctx.store && ctx.canEdit
       ? supabase.from("stores").select("scale_barcode").eq("id", ctx.store.id).single()
       : Promise.resolve({ data: null, error: null }),
@@ -25,7 +26,7 @@ export default async function PosSettingsPage() {
       <PosSettingsForm
         isOwner={ctx.role === "owner"}
         canEdit={ctx.canEdit}
-        maxDiscountBp={orgRes.data.max_cashier_discount_bp}
+        maxDiscountBp={orgRes.data.max_discount_bp}
         storeName={ctx.store?.name ?? null}
         scaleFormat={isValidScaleFormat(scale) ? scale : DEFAULT_SCALE_FORMAT}
         hasPin={!!key.has_pin}

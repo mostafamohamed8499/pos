@@ -17,7 +17,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <TooltipProvider>
       <SidebarProvider defaultOpen={sidebarOpen}>
-        <AppSidebar orgName={ctx.org.name} canEdit={ctx.canEdit} hasStoredPreference={sidebarCookie !== undefined} />
+        <AppSidebar orgName={ctx.org.name} canEdit={ctx.canEdit} isOwner={ctx.role === "owner"} hasStoredPreference={sidebarCookie !== undefined} />
         <SidebarInset>
           <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b bg-background px-3 py-2">
             <div className="flex min-w-0 items-center gap-2">
