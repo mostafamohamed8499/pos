@@ -260,6 +260,28 @@ select is(tests.flag_kinds('shift_id', 'a5f80000-0000-0000-0000-000000000008'), 
 select tests.logout();
 
 -- ===========================================================================
+-- Z-report numbers: per register, the device's own, never refused
+-- ===========================================================================
+select is((select z_number from public.shifts where id = 'a5f00000-0000-0000-0000-000000000001'), 'A1-R1-Z000001',
+  'a close without a device number gets the next Z number');
+select is((select z_number from public.shifts where id = 'a5f20000-0000-0000-0000-000000000002'), 'A1-R1-Z000002',
+  'Z numbers count up per register');
+select tests.login_as('33333333-3333-3333-3333-333333333333');
+select public.open_shift('a1e00000-0000-0000-0000-000000000001', 0, null, 'a5f90000-0000-0000-0000-000000000009');
+select is(public.close_shift(tests.close('c5000000-0000-4000-8000-000000000010', 'a5f90000-0000-0000-0000-000000000009',
+    '{}', 'a0000000-0000-0000-0000-0000000000a3', '{"z_seq":50}')) ->> 'z_number', 'A1-R1-Z000050',
+  'the device''s Z number is kept');
+select public.open_shift('a1e00000-0000-0000-0000-000000000001', 0, null, 'a5fa0000-0000-0000-0000-00000000000a');
+select is(public.close_shift(tests.close('c5000000-0000-4000-8000-000000000011', 'a5fa0000-0000-0000-0000-00000000000a',
+    '{}', 'a0000000-0000-0000-0000-0000000000a3', '{"z_seq":50}')) ->> 'z_number', 'A1-R1-Z000051',
+  'a Z number the register already has (two devices) becomes the next one');
+select tests.logout();
+select is(tests.flag_kinds('shift_id', 'a5fa0000-0000-0000-0000-00000000000a'), '{receipt_number_conflict}',
+  'and is flagged');
+select is((select last_z_seq from public.register_counters where register_id = 'a1e00000-0000-0000-0000-000000000001'), 51::bigint,
+  'the register''s Z counter follows');
+
+-- ===========================================================================
 -- Direct writes, photos, reports
 -- ===========================================================================
 select tests.login_as('11111111-1111-1111-1111-111111111111');

@@ -307,6 +307,7 @@ export async function queueCloseShift(
   const row: ClosedShiftRow = {
     id: shift.id,
     closeUuid: input.closeUuid,
+    zNumber: "",
     openedAt: shift.openedAt,
     closedAt,
     cashierMemberId: shift.cashierMemberId,
@@ -321,15 +322,19 @@ export async function queueCloseShift(
     pendingApproval: false,
     server: null,
   };
-  await db.transaction("rw", [db.config, db.outbox, db.closedShifts], async () => {
+  await db.transaction("rw", [db.config, db.outbox, db.closedShifts, db.counter], async () => {
     const current = await db.config.get("register");
     if (current?.shift?.id !== shift.id) throw new Error("no_shift");
+    const z = (await db.counter.get("zSeq")) ?? { key: "zSeq" as const, nextSeq: 1 };
+    await db.counter.put({ key: "zSeq", nextSeq: z.nextSeq + 1 });
+    row.zNumber = zNumber(config.store.code, config.register.code, z.nextSeq);
     await db.closedShifts.put(row);
     await db.outbox.add(
       outboxRow("close_shift", input.closeUuid, {
         ...base(config, input.deviceId),
         shift_id: shift.id,
         close_client_uuid: input.closeUuid,
+        z_seq: z.nextSeq,
         counted_breakdown: input.breakdown,
         terminal_totals: input.terminalTotals,
         client_closed_at: closedAt,
@@ -341,6 +346,11 @@ export async function queueCloseShift(
     await db.config.put({ ...current, shift: null });
   });
   return row;
+}
+
+/** {STORE}-{REGISTER}-Z{seq} (same as private.z_number). */
+export function zNumber(storeCode: string, registerCode: string, seq: number): string {
+  return `${storeCode}-${registerCode}-Z${seq < 1_000_000 ? String(seq).padStart(6, "0") : String(seq)}`;
 }
 
 /** A pay-in, pay-out or expense from the drawer (photo of the receipt uploaded once it synced). */

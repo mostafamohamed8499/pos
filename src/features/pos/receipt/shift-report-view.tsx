@@ -9,6 +9,8 @@ import type { LocalShiftTotals } from "../offline/shift-totals";
 /** X (mid-shift, nothing closed) or Z (end of shift, with the count) report. */
 export type ShiftReportData = {
   kind: "x" | "z";
+  /** Z only: {STORE}-{REGISTER}-Z{seq}. */
+  zNumber?: string | null;
   orgName: string;
   storeName: string;
   registerName: string;
@@ -51,6 +53,11 @@ export function ShiftReportView({ data }: { data: ShiftReportData }) {
         <div className="text-[15px] font-bold">{data.orgName}</div>
         <div>{data.storeName}</div>
         <div className="mt-1 text-[14px] font-bold">{data.kind === "x" ? t("xTitle") : t("zTitle")}</div>
+        {data.zNumber && (
+          <div dir="ltr" className="font-semibold">
+            {data.zNumber}
+          </div>
+        )}
       </div>
       <hr className="my-1.5 border-dashed border-black" />
       <div className={row}>

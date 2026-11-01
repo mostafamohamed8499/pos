@@ -87,6 +87,8 @@ export async function applyPage(db: PosDb, a: PullAnswer) {
       // Never reuse a number the server already has for this register (e.g. after a takeover).
       const counter = await db.counter.get("seq");
       if (!counter || counter.nextSeq <= a.last_seq) await db.counter.put({ key: "seq", nextSeq: a.last_seq + 1 });
+      const zCounter = await db.counter.get("zSeq");
+      if (!zCounter || zCounter.nextSeq <= a.last_z_seq) await db.counter.put({ key: "zSeq", nextSeq: a.last_z_seq + 1 });
       const returnCounter = await db.counter.get("returnSeq");
       if (!returnCounter || returnCounter.nextSeq <= a.last_return_seq) {
         await db.counter.put({ key: "returnSeq", nextSeq: a.last_return_seq + 1 });

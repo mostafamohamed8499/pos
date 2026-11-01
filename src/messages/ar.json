@@ -800,7 +800,8 @@
       "needsApproval": "فوق حدك: سيُطلب اعتماد المدير.",
       "save": "حفظ",
       "saved": "تم التسجيل.",
-      "approvalDescription": "اعتماد حركة درج بمبلغ {amount}."
+      "approvalDescription": "اعتماد حركة درج بمبلغ {amount}.",
+      "printSlip": "طباعة الإيصال"
     },
     "closeShift": {
       "title": "إغلاق درج {name}",
@@ -849,6 +850,15 @@
       "events": "إلغاءات {voids} · فتح بدون بيع {noSale} · تغيير أسعار {overrides}",
       "unsynced": "** {count} لم تُرسل بعد **",
       "print": "طباعة"
+    },
+    "cashSlip": {
+      "title": "إيصال {kind}",
+      "amount": "المبلغ",
+      "reason": "السبب",
+      "date": "التاريخ",
+      "by": "بواسطة",
+      "approvedBy": "اعتمده",
+      "signature": "التوقيع"
     }
   },
   "posSettings": {
@@ -1029,7 +1039,8 @@
     "terminal": "الماكينة (المدخل)",
     "summary": "{sales} مبيعات ({salesTotal}) · {returns} مرتجعات ({returnsTotal}) · {voids} إلغاءات · {noSale} فتح بدون بيع",
     "movements": "الإيداع والسحب",
-    "photo": "صورة الإيصال"
+    "photo": "صورة الإيصال",
+    "zNumber": "تقرير Z"
   },
   "lossPrevention": {
     "title": "منع الخسائر",

@@ -270,7 +270,7 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
           onClose={() => setHandover(false)}
           onClosed={(row, totals) =>
             onShiftClosed({
-              kind: "z", orgName: config.org.name, storeName: config.store.name, registerName: config.register.name,
+              kind: "z", zNumber: row.zNumber, orgName: config.org.name, storeName: config.store.name, registerName: config.register.name,
               cashierName: ownerName, openedAt: row.openedAt, printedAt: row.closedAt, totals, counted: row.counted,
               approvedByName: row.approvedByName, pendingApproval: row.pendingApproval,
             })

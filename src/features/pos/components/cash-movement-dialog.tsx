@@ -12,6 +12,7 @@ import { resizeImage } from "@/features/catalog/images";
 import type { Locale } from "@/i18n/config";
 import { formatEgp, parseEgp } from "@/lib/money";
 import type { CashMovementRow } from "../offline/db";
+import type { CashSlipData } from "../receipt/cash-slip-view";
 import { queueCashMovement } from "../offline/outbox";
 import { useTill } from "../offline/till-context";
 import { useApprovalGate, useCan } from "./approval-gate";
@@ -20,15 +21,24 @@ const KINDS: CashMovementRow["kind"][] = ["pay_in", "pay_out", "expense"];
 const PRESETS = ["float", "supplier", "transport", "cleaning", "bank"] as const;
 
 /** Pay-in, pay-out or petty expense from the drawer: reason, optional receipt photo, PIN above the limit. */
-export function CashMovementDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CashMovementDialog({
+  open,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** The movement is recorded: its slip, for the printer. */
+  onSaved: (slip: CashSlipData) => void;
+}) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">{open && <CashMovementForm onClose={onClose} />}</DialogContent>
+      <DialogContent className="sm:max-w-md">{open && <CashMovementForm onClose={onClose} onSaved={onSaved} />}</DialogContent>
     </Dialog>
   );
 }
 
-function CashMovementForm({ onClose }: { onClose: () => void }) {
+function CashMovementForm({ onClose, onSaved }: { onClose: () => void; onSaved: (slip: CashSlipData) => void }) {
   const t = useTranslations("pos.cash");
   const tPos = useTranslations("pos");
   const tErrors = useTranslations("pos.errors");
@@ -80,7 +90,18 @@ function CashMovementForm({ onClose }: { onClose: () => void }) {
       return toast.error(tErrors("storage_failed"));
     }
     till.engine.kick();
-    toast.success(t("saved"));
+    onSaved({
+      orgName: till.config.org.name,
+      storeName: till.config.store.name,
+      registerName: till.config.register.name,
+      kind,
+      amount,
+      reason: reason.trim(),
+      memberName: till.actor.name,
+      approverName: approval?.approverName ?? null,
+      at: new Date().toISOString(),
+      ref: clientUuid,
+    });
     onClose();
   }
 

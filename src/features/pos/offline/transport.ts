@@ -99,6 +99,7 @@ export type PullAnswer = {
     quantity: number; amount: number; tax_amount: number;
   }>;
   last_return_seq: number;
+  last_z_seq: number;
   store: {
     id: string; name: string; code: string; phone: string | null; address: string | null; receipt_header: string | null;
     receipt_footer: string | null; scale_barcode: unknown; is_active: boolean;

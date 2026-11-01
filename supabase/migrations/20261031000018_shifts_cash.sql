@@ -22,10 +22,27 @@ alter table public.shifts
   add column variance_approved_by uuid references auth.users (id),
   add column variance_approved_at timestamptz,
   add column closed_offline boolean not null default false,
+  -- Z-report number: {STORE}-{REGISTER}-Z{seq}, per register, chosen by the device that closed it.
+  add column z_seq bigint check (z_seq between 1 and 999999999),
+  add column z_number text,
   add foreign key (cashier_member_id, org_id) references public.org_members (id, org_id),
   -- A drawer can be paid out below zero; the expected amount says so.
   drop constraint shifts_expected_cash_check;
 create index shifts_cashier_idx on public.shifts (cashier_member_id, opened_at desc);
+create index shifts_register_z_idx on public.shifts (register_id, z_seq);
+
+alter table public.register_counters
+  add column last_z_seq bigint not null default 0 check (last_z_seq >= 0);
+
+create function private.z_number(p_store_code text, p_register_code text, p_seq bigint)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select p_store_code || '-' || p_register_code || '-Z'
+         || case when p_seq < 1000000 then lpad(p_seq::text, 6, '0') else p_seq::text end;
+$$;
 
 update public.shifts s set cashier_member_id = m.id
 from public.org_members m where m.org_id = s.org_id and m.user_id = s.opened_by;
@@ -280,7 +297,7 @@ $$;
 -- ===========================================================================
 -- Close (blind count). p = {shift_id, close_client_uuid, counted_breakdown, terminal_totals?,
 --   acting_member_id + acting_key_id + member_proof, approval? | approval_id?, device_id?,
---   client_closed_at?, offline?}
+--   client_closed_at?, offline?, z_seq? (the device's Z-report number)}
 -- Signature: "close_shift|<close_client_uuid>|<register_id>|<member_id>|<counted>|<breakdown_digest>" (the
 -- shift is left out, as for sales: the till re-points queued rows at the server's shift).
 -- A close never fails because of the count: above the threshold without a valid approval the
@@ -302,6 +319,9 @@ declare
   v_expected bigint;
   v_variance bigint;
   v_status text := 'ok';
+  v_last_z bigint;
+  v_z bigint;
+  v_z_number text;
   v_actor jsonb;
   v_at timestamptz;
   v_approval public.discount_approvals%rowtype;
@@ -340,7 +360,8 @@ begin
   if v_shift.close_client_uuid = v_close_uuid then
     return jsonb_build_object('shift_id', v_shift.id, 'replayed', true, 'counted_cash', v_shift.counted_cash,
                               'expected_cash', v_shift.expected_cash, 'variance', v_shift.cash_difference,
-                              'variance_status', v_shift.variance_status, 'summary', v_shift.close_summary);
+                              'variance_status', v_shift.variance_status, 'summary', v_shift.close_summary,
+                              'z_number', v_shift.z_number);
   end if;
   if v_shift.status <> 'open' then
     raise exception 'Shift already closed' using errcode = 'P0001', hint = 'already_closed';
@@ -411,7 +432,29 @@ begin
     end if;
   end if;
 
+  -- Z number: the device's (printed on its Z-report), unless the register already has it (after a
+  -- forced takeover); then the next one, flagged. A close is never refused for its number.
+  insert into public.register_counters (register_id, store_id, org_id)
+  values (v_shift.register_id, v_shift.store_id, v_shift.org_id)
+  on conflict do nothing;
+  select c.last_z_seq into v_last_z from public.register_counters c where c.register_id = v_shift.register_id for update;
+  if jsonb_typeof(p -> 'z_seq') = 'number' and (p ->> 'z_seq')::numeric = trunc((p ->> 'z_seq')::numeric)
+     and (p ->> 'z_seq')::numeric between 1 and v_last_z + 10000
+     and not exists (select 1 from public.shifts s where s.register_id = v_shift.register_id and s.z_seq = (p ->> 'z_seq')::bigint) then
+    v_z := (p ->> 'z_seq')::bigint;
+  else
+    v_z := v_last_z + 1;
+    if jsonb_typeof(p -> 'z_seq') = 'number' then
+      v_flags := v_flags || jsonb_build_object('kind', 'receipt_number_conflict', 'detail',
+        jsonb_build_object('printed_z_seq', p -> 'z_seq', 'stored_z_seq', v_z));
+    end if;
+  end if;
+  update public.register_counters set last_z_seq = greatest(last_z_seq, v_z) where register_id = v_shift.register_id;
+  select private.z_number(st.code, r.code, v_z) into v_z_number
+  from public.registers r join public.stores st on st.id = r.store_id where r.id = v_shift.register_id;
+
   update public.shifts set
+    z_seq = v_z, z_number = v_z_number,
     status = 'closed', closed_by = (v_actor ->> 'user_id')::uuid, closed_at = coalesce(v_at, now()),
     counted_cash = v_counted, expected_cash = v_expected, counted_breakdown = p -> 'counted_breakdown',
     close_summary = v_totals, terminal_totals = nullif(p -> 'terminal_totals', 'null'::jsonb),
@@ -429,7 +472,7 @@ begin
 
   return jsonb_build_object('shift_id', v_shift.id, 'replayed', false, 'counted_cash', v_counted,
                             'expected_cash', v_expected, 'variance', v_variance, 'variance_status', v_status,
-                            'summary', v_totals);
+                            'summary', v_totals, 'z_number', v_z_number);
 end;
 $$;
 

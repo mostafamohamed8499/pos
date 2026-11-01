@@ -301,8 +301,9 @@ export class SyncEngine {
       } else if (row.kind === "cash_movement") {
         await db.cashMovements.update(row.ref, { syncStatus: "done", serverId: (data as { id: string }).id });
       } else if (row.kind === "close_shift") {
-        const r = data as { shift_id: string; expected_cash: number; variance: number; variance_status: string };
+        const r = data as { shift_id: string; expected_cash: number; variance: number; variance_status: string; z_number?: string };
         await db.closedShifts.update(r.shift_id, {
+          ...(r.z_number ? { zNumber: r.z_number } : {}),
           server: { expected: r.expected_cash, variance: r.variance, status: r.variance_status },
           pendingApproval: r.variance_status === "pending",
         });

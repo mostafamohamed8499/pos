@@ -16,7 +16,7 @@ type Totals = {
   sales_count: number; sales_total: number; discount_total: number; returns_count: number; returns_total: number;
 };
 type Report = {
-  shift: { id: string; store_id: string; status: string; opened_at: string; closed_at: string | null; counted_cash: number | null;
+  shift: { id: string; store_id: string; status: string; z_number: string | null; opened_at: string; closed_at: string | null; counted_cash: number | null;
     cash_difference: number | null; variance_status: string | null; counted_breakdown: Record<string, number> | null;
     terminal_totals: Record<string, number> | null; cashier_member_id: string | null; closed_offline: boolean };
   cashier_name: string | null;
@@ -70,6 +70,7 @@ export default async function ShiftPage({ params }: PageProps<"/shifts/[id]">) {
           {formatDateTime(s.opened_at, locale, { dateStyle: "medium", timeStyle: "short" })}
           {s.closed_at && ` → ${formatDateTime(s.closed_at, locale, { dateStyle: "medium", timeStyle: "short" })}`}
           {s.closed_offline && ` · ${t("closedOffline")}`}
+          {s.z_number && <span dir="ltr"> · {s.z_number}</span>}
         </p>
       </div>
 

@@ -47,6 +47,7 @@ export async function permissionMatrix(ctx: AppContext) {
 
 export type ShiftListItem = {
   id: string;
+  zNumber: string | null;
   registerName: string;
   cashierName: string | null;
   openedAt: string;
@@ -64,7 +65,7 @@ export async function shiftList(ctx: AppContext, range: { fromTs: string; toTs: 
   const supabase = await createClient();
   let q = supabase
     .from("shifts")
-    .select("id, opened_at, closed_at, status, counted_cash, expected_cash, cash_difference, variance_status, cashier_member_id, register:registers(name)")
+    .select("id, z_number, opened_at, closed_at, status, counted_cash, expected_cash, cash_difference, variance_status, cashier_member_id, register:registers(name)")
     .eq("store_id", ctx.store.id)
     .gte("opened_at", range.fromTs)
     .lte("opened_at", range.toTs)
@@ -76,6 +77,7 @@ export async function shiftList(ctx: AppContext, range: { fromTs: string; toTs: 
   if (error) throw error;
   return data.map((s) => ({
     id: s.id,
+    zNumber: s.z_number,
     registerName: s.register?.name ?? "—",
     cashierName: s.cashier_member_id ? (names.get(s.cashier_member_id)?.name ?? null) : null,
     openedAt: s.opened_at,

@@ -69,8 +69,8 @@ export type RegisterConfig = {
   updatedAt: string;
 };
 
-/** "seq": sale receipt numbers; "returnSeq": return receipt numbers (…-R000001). */
-export type CounterRow = { key: "seq" | "returnSeq"; nextSeq: number };
+/** "seq": sale receipt numbers; "returnSeq": return receipts (…-R000001); "zSeq": Z-reports (…-Z000001). */
+export type CounterRow = { key: "seq" | "returnSeq" | "zSeq"; nextSeq: number };
 
 export type CategoryRow = { id: string; parentId: string | null; nameAr: string; nameEn: string | null; sortOrder: number; isActive: boolean };
 
@@ -282,6 +282,8 @@ export type EventRow = {
 export type ClosedShiftRow = {
   id: string;
   closeUuid: string;
+  /** {STORE}-{REGISTER}-Z{seq}, printed on the Z-report (the server keeps it, or flags a clash). */
+  zNumber: string;
   openedAt: string;
   closedAt: string;
   cashierMemberId: string | null;

@@ -561,14 +561,14 @@ isOneToOne: false
                   ]
                 },"register_counters": {
                   Row: {
-                    "last_return_seq": number,"last_seq": number,"org_id": string,"register_id": string,"store_id": string,"updated_at": string
+                    "last_return_seq": number,"last_seq": number,"last_z_seq": number,"org_id": string,"register_id": string,"store_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "last_return_seq"?: number,"last_seq"?: number,"org_id": string,"register_id": string,"store_id": string,"updated_at"?: string
+                    "last_return_seq"?: number,"last_seq"?: number,"last_z_seq"?: number,"org_id": string,"register_id": string,"store_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "last_return_seq"?: number,"last_seq"?: number,"org_id"?: string,"register_id"?: string,"store_id"?: string,"updated_at"?: string
+                    "last_return_seq"?: number,"last_seq"?: number,"last_z_seq"?: number,"org_id"?: string,"register_id"?: string,"store_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -741,14 +741,14 @@ isOneToOne: false
                   ]
                 },"shifts": {
                   Row: {
-                    "cash_difference": number | null,"cashier_member_id": string | null,"client_uuid": string | null,"close_client_uuid": string | null,"close_summary": Json | null,"closed_at": string | null,"closed_by": string | null,"closed_offline": boolean,"counted_breakdown": Json | null,"counted_cash": number | null,"created_at": string,"expected_cash": number | null,"id": string,"notes": string | null,"opened_at": string,"opened_by": string,"opening_cash": number,"org_id": string,"register_id": string,"status": Database["public"]['Enums']["shift_status"],"store_id": string,"terminal_totals": Json | null,"updated_at": string,"variance_approved_at": string | null,"variance_approved_by": string | null,"variance_status": string | null
+                    "cash_difference": number | null,"cashier_member_id": string | null,"client_uuid": string | null,"close_client_uuid": string | null,"close_summary": Json | null,"closed_at": string | null,"closed_by": string | null,"closed_offline": boolean,"counted_breakdown": Json | null,"counted_cash": number | null,"created_at": string,"expected_cash": number | null,"id": string,"notes": string | null,"opened_at": string,"opened_by": string,"opening_cash": number,"org_id": string,"register_id": string,"status": Database["public"]['Enums']["shift_status"],"store_id": string,"terminal_totals": Json | null,"updated_at": string,"variance_approved_at": string | null,"variance_approved_by": string | null,"variance_status": string | null,"z_number": string | null,"z_seq": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cash_difference"?: never,"cashier_member_id"?: string | null,"client_uuid"?: string | null,"close_client_uuid"?: string | null,"close_summary"?: Json | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_offline"?: boolean,"counted_breakdown"?: Json | null,"counted_cash"?: number | null,"created_at"?: string,"expected_cash"?: number | null,"id"?: string,"notes"?: string | null,"opened_at"?: string,"opened_by"?: string,"opening_cash"?: number,"org_id": string,"register_id": string,"status"?: Database["public"]['Enums']["shift_status"],"store_id": string,"terminal_totals"?: Json | null,"updated_at"?: string,"variance_approved_at"?: string | null,"variance_approved_by"?: string | null,"variance_status"?: string | null
+                    "cash_difference"?: never,"cashier_member_id"?: string | null,"client_uuid"?: string | null,"close_client_uuid"?: string | null,"close_summary"?: Json | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_offline"?: boolean,"counted_breakdown"?: Json | null,"counted_cash"?: number | null,"created_at"?: string,"expected_cash"?: number | null,"id"?: string,"notes"?: string | null,"opened_at"?: string,"opened_by"?: string,"opening_cash"?: number,"org_id": string,"register_id": string,"status"?: Database["public"]['Enums']["shift_status"],"store_id": string,"terminal_totals"?: Json | null,"updated_at"?: string,"variance_approved_at"?: string | null,"variance_approved_by"?: string | null,"variance_status"?: string | null,"z_number"?: string | null,"z_seq"?: number | null
                   }
                   Update: {
-                    "cash_difference"?: never,"cashier_member_id"?: string | null,"client_uuid"?: string | null,"close_client_uuid"?: string | null,"close_summary"?: Json | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_offline"?: boolean,"counted_breakdown"?: Json | null,"counted_cash"?: number | null,"created_at"?: string,"expected_cash"?: number | null,"id"?: string,"notes"?: string | null,"opened_at"?: string,"opened_by"?: string,"opening_cash"?: number,"org_id"?: string,"register_id"?: string,"status"?: Database["public"]['Enums']["shift_status"],"store_id"?: string,"terminal_totals"?: Json | null,"updated_at"?: string,"variance_approved_at"?: string | null,"variance_approved_by"?: string | null,"variance_status"?: string | null
+                    "cash_difference"?: never,"cashier_member_id"?: string | null,"client_uuid"?: string | null,"close_client_uuid"?: string | null,"close_summary"?: Json | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_offline"?: boolean,"counted_breakdown"?: Json | null,"counted_cash"?: number | null,"created_at"?: string,"expected_cash"?: number | null,"id"?: string,"notes"?: string | null,"opened_at"?: string,"opened_by"?: string,"opening_cash"?: number,"org_id"?: string,"register_id"?: string,"status"?: Database["public"]['Enums']["shift_status"],"store_id"?: string,"terminal_totals"?: Json | null,"updated_at"?: string,"variance_approved_at"?: string | null,"variance_approved_by"?: string | null,"variance_status"?: string | null,"z_number"?: string | null,"z_seq"?: number | null
                   }
                   Relationships: [
                     {

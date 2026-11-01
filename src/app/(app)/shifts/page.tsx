@@ -49,6 +49,7 @@ export default async function ShiftsPage({ searchParams }: PageProps<"/shifts">)
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("opened")}</TableHead>
+                  <TableHead>{t("zNumber")}</TableHead>
                   <TableHead>{t("register")}</TableHead>
                   <TableHead>{t("cashier")}</TableHead>
                   <TableHead>{t("counted")}</TableHead>
@@ -64,6 +65,7 @@ export default async function ShiftsPage({ searchParams }: PageProps<"/shifts">)
                         {formatDateTime(s.openedAt, locale, { dateStyle: "short", timeStyle: "short" })}
                       </Link>
                     </TableCell>
+                    <TableCell dir="ltr">{s.zNumber ?? "—"}</TableCell>
                     <TableCell>{s.registerName}</TableCell>
                     <TableCell>{s.cashierName ?? "—"}</TableCell>
                     <TableCell>{s.counted === null ? <Badge variant="secondary">{t("statuses.open")}</Badge> : formatEgp(s.counted, locale)}</TableCell>

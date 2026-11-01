@@ -800,7 +800,8 @@
       "needsApproval": "Above your limit: a manager will be asked to approve.",
       "save": "Save",
       "saved": "Recorded.",
-      "approvalDescription": "Approve a drawer movement of {amount}."
+      "approvalDescription": "Approve a drawer movement of {amount}.",
+      "printSlip": "Print slip"
     },
     "closeShift": {
       "title": "Close the drawer of {name}",
@@ -849,6 +850,15 @@
       "events": "Voids {voids} · No-sale {noSale} · Price changes {overrides}",
       "unsynced": "** {count} not synced yet **",
       "print": "Print"
+    },
+    "cashSlip": {
+      "title": "{kind} SLIP",
+      "amount": "Amount",
+      "reason": "Reason",
+      "date": "Date",
+      "by": "By",
+      "approvedBy": "Approved by",
+      "signature": "Signature"
     }
   },
   "posSettings": {
@@ -1029,7 +1039,8 @@
     "terminal": "Terminal (typed)",
     "summary": "{sales} sales ({salesTotal}) · {returns} returns ({returnsTotal}) · {voids} voids · {noSale} no-sale opens",
     "movements": "Cash in / out",
-    "photo": "Receipt photo"
+    "photo": "Receipt photo",
+    "zNumber": "Z-report"
   },
   "lossPrevention": {
     "title": "Loss prevention",

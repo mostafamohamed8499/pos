@@ -818,14 +818,29 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
           gridRef.current?.focusSearch();
         }}
       />
-      <CashMovementDialog open={dialog === "cash"} onClose={close} />
+      <CashMovementDialog
+        open={dialog === "cash"}
+        onClose={close}
+        onSaved={(slip) => {
+          // The slip goes in the drawer: printed now, or from the confirmation when auto-print is off.
+          if (autoPrint) {
+            void printer.print({ kind: "cash", data: slip });
+            toast.success(t("cash.saved"));
+          } else {
+            toast.success(t("cash.saved"), {
+              action: { label: t("cash.printSlip"), onClick: () => void printer.print({ kind: "cash", data: slip }) },
+              duration: 15_000,
+            });
+          }
+        }}
+      />
       <CloseShiftDialog
         open={dialog === "closeShift"}
         cashierName={members.find((m) => m.memberId === config.shift?.cashierMemberId)?.name ?? pos.shift.openedByName}
         onClose={close}
         onClosed={(row, totals) =>
           till.onShiftClosed({
-            kind: "z", orgName: pos.orgName, storeName: pos.store.name, registerName: pos.register.name,
+            kind: "z", zNumber: row.zNumber, orgName: pos.orgName, storeName: pos.store.name, registerName: pos.register.name,
             cashierName: members.find((m) => m.memberId === row.cashierMemberId)?.name ?? pos.shift.openedByName,
             openedAt: row.openedAt, printedAt: row.closedAt, totals, counted: row.counted,
             approvedByName: row.approvedByName, pendingApproval: row.pendingApproval,

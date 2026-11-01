@@ -898,6 +898,7 @@ begin
                                    'is_active', v_register.is_active),
     'last_seq', private.register_last_seq(v_register.id),
     'last_return_seq', coalesce((select c.last_return_seq from public.register_counters c where c.register_id = v_register.id), 0),
+    'last_z_seq', coalesce((select c.last_z_seq from public.register_counters c where c.register_id = v_register.id), 0),
     'shift', (select jsonb_build_object('id', sh.id, 'opened_at', sh.opened_at,
                                         'opened_by_name', nullif(btrim(pr.full_name), ''),
                                         'cashier_member_id', sh.cashier_member_id, 'opening_cash', sh.opening_cash)

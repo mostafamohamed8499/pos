@@ -52,6 +52,7 @@ function pullAnswer(patch: Partial<PullAnswer> = {}): PullAnswer {
     permissions: [],
     returned: [],
     last_return_seq: 0,
+    last_z_seq: 0,
     store: { id: "store", name: "Maadi", code: "MAADI", phone: null, address: null, receipt_header: null, receipt_footer: null, scale_barcode: { prefixes: ["20", "21", "22", "23", "24", "25", "26", "27", "28"], plu_length: 5, value: "weight" }, is_active: true },
     register: { id: REGISTER, name: "R1", code: "R1", is_active: true },
     last_seq: 122,
@@ -530,9 +531,10 @@ describe("returns and closes in the outbox", () => {
       terminalTotals: null, expected: 20050, approval: null, closeUuid: crypto.randomUUID(), offline: true, cashierName: "Mona",
     });
     expect(closed.counted).toBe(20050);
+    expect(closed.zNumber).toBe("MAADI-R1-Z000001");
     expect((await db.config.get("register"))!.shift).toBeNull();
     const row = (await db.outbox.where("kind").equals("close_shift").first())!;
-    expect(row.payload).toMatchObject({ shift_id: "shift-1", counted_breakdown: { "20000": 1, "25": 2 } });
+    expect(row.payload).toMatchObject({ shift_id: "shift-1", z_seq: 1, counted_breakdown: { "20000": 1, "25": 2 } });
     expect(row.payload).not.toHaveProperty("expected_cash");
     await new SyncEngine(db, t, ctx, clock).run();
     expect(t.calls).toContain("close");

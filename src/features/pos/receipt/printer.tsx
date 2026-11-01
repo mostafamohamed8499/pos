@@ -3,16 +3,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ReceiptData } from "./receipt-data";
+import { CashSlipView, type CashSlipData } from "./cash-slip-view";
 import { ReceiptView } from "./receipt-view";
 import { ReturnReceiptView, type ReturnReceiptData } from "./return-receipt-view";
 import { ShiftReportView, type ShiftReportData } from "./shift-report-view";
 
-/** A sale receipt, a return receipt, or an X/Z shift report: all 80 mm. */
-export type PrintJob = ReceiptData | { kind: "return"; data: ReturnReceiptData } | { kind: "shift"; data: ShiftReportData };
+/** A sale receipt, a return receipt, an X/Z shift report or a cash in/out slip: all 80 mm. */
+export type PrintJob =
+  | ReceiptData
+  | { kind: "return"; data: ReturnReceiptData }
+  | { kind: "shift"; data: ShiftReportData }
+  | { kind: "cash"; data: CashSlipData };
 
 export function PrintView({ job }: { job: PrintJob }) {
   if ("kind" in job && job.kind === "return") return <ReturnReceiptView data={job.data} />;
   if ("kind" in job && job.kind === "shift") return <ShiftReportView data={job.data} />;
+  if ("kind" in job && job.kind === "cash") return <CashSlipView data={job.data} />;
   return <ReceiptView data={job as ReceiptData} />;
 }
 

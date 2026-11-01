@@ -9,7 +9,8 @@ Status: **Approved (2026-10-29) and implemented (2026-10-31).** Deviations from 
 - A drawer counted by another cashier (the owner left) is recorded and flagged `closed_by_other`, not refused.
 - Drawer events are one outbox row each, not batched (a refused event can't hold others back).
 - Approval kinds are the permission keys themselves (plus `discount`, `variance`).
-- No printed slip for cash movements; no Z sequence number (the Z-report shows the shift's dates).
+- Z-reports are numbered by the device per register (`…-Z000001`); a clash after a takeover takes the next number
+  and is flagged, it never refuses a close. Cash slips print with auto-print on, else from the confirmation.
 - X-report with `view_shift_totals = approve` asks a manager on the till; nothing is recorded on the server for it.
 - After the independent reviews (2026-10-31): refund approvals bind the destination (cash/original) and exchange
   credit is never refunded as original cash; override approvals cover the price reduction; cashiers can't close,
@@ -17,8 +18,8 @@ Status: **Approved (2026-10-29) and implemented (2026-10-31).** Deviations from 
   the return window can't be dodged with a backdated clock; dismissed exchanges write nothing; online approvals need
   an active approver; receipt photos only by whoever recorded the movement; the till re-points its own rows with
   the shift and never resurrects a closed one.
-- Handover is not in the Playwright run (pgTAP covers the drawer rules); the e2e run covers offline return,
-  exchange and a pending blind count.
+- Playwright covers the handover (`handover.spec.ts`) and the offline return, exchange and pending blind count
+  (`shift-returns.spec.ts`).
 
 
 ## Context
