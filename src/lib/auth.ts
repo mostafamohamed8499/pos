@@ -27,8 +27,10 @@ export type AppContext = {
   /** Active branch from the active_store cookie, falling back to the first one. */
   store: StoreSummary | null;
   subscription: { status: SubscriptionStatus; trialEndsAt: string | null } | null;
-  /** The member's PIN predates the 6-digit rule (pin_length null): /change-pin before anything else. */
+  /** The member's PIN predates the 6-digit rule (pin_length null) or someone else set it: /change-pin first. */
   pinChangeRequired: boolean;
+  /** A paired till's own session: it only runs the sell screen, never the back office. */
+  isDevice: boolean;
 };
 
 /** Like requireAppContext, but sends cashiers away from edit-only pages. */
@@ -51,7 +53,7 @@ export const getMemberships = cache(async (userId: string) => {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("org_members")
-    .select("role, org:organizations!inner(id, name)")
+    .select("role, kind, org:organizations!inner(id, name)")
     .eq("user_id", userId)
     .eq("status", "active")
     .order("created_at");
@@ -68,7 +70,13 @@ export const requireAppContext = cache(async (): Promise<AppContext> => {
   if (!sessionUser) redirect("/login");
 
   const memberships = await getMemberships(sessionUser.id);
-  if (memberships.length === 0) redirect("/onboarding");
+  if (memberships.length === 0) {
+    // Removed from their organization: no back office, no new organization. Sign out and say so.
+    const supabase = await createClient();
+    const { data: removed } = await supabase.rpc("my_access_removed");
+    if (removed) redirect("/auth/signout?reason=deactivated");
+    redirect("/onboarding");
+  }
 
   const cookieStore = await cookies();
   const preferredOrgId = cookieStore.get(ACTIVE_ORG_COOKIE)?.value;
@@ -89,7 +97,7 @@ export const requireAppContext = cache(async (): Promise<AppContext> => {
       .eq("org_id", membership.org.id)
       .maybeSingle(),
     // RLS: only the member's own PIN row is visible.
-    supabase.from("member_pins").select("pin_length").eq("org_id", membership.org.id).maybeSingle(),
+    supabase.from("member_pins").select("pin_length, must_change").eq("org_id", membership.org.id).maybeSingle(),
   ]);
   if (storesRes.error) throw storesRes.error;
 
@@ -107,7 +115,8 @@ export const requireAppContext = cache(async (): Promise<AppContext> => {
     subscription: subscriptionRes.data
       ? { status: subscriptionRes.data.status, trialEndsAt: subscriptionRes.data.trial_ends_at }
       : null,
-    pinChangeRequired: !!pinRes.data && pinRes.data.pin_length !== 6,
+    pinChangeRequired: !!pinRes.data && (pinRes.data.pin_length !== 6 || pinRes.data.must_change),
+    isDevice: membership.kind === "device",
   };
 });
 
@@ -115,5 +124,12 @@ export const requireAppContext = cache(async (): Promise<AppContext> => {
 export async function requireAppContextWithPin(): Promise<AppContext> {
   const ctx = await requireAppContext();
   if (ctx.pinChangeRequired) redirect("/change-pin");
+  return ctx;
+}
+
+/** The back office: people only. A paired till's session goes back to its sell screen. */
+export async function requireBackOffice(): Promise<AppContext> {
+  const ctx = await requireAppContextWithPin();
+  if (ctx.isDevice) redirect("/sell");
   return ctx;
 }

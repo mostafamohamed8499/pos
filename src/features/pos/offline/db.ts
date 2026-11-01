@@ -115,6 +115,8 @@ export type MemberRow = {
   role: "owner" | "manager" | "cashier";
   keyId: string | null;
   wrapped: WrappedKey | null;
+  /** The PIN was set by someone else (initial PIN, reset): a new one before selling, online. */
+  mustChange?: boolean;
 };
 
 /** `bound`: the PIN was mixed with this browser's device pepper (till keys); see keys.ts. */

@@ -1,0 +1,7 @@
+<!-- Sign-in link (invitations). {{ .RedirectTo }} is /auth/confirm?next=/invite/<token>; production: same template in the dashboard. -->
+<div dir="rtl" style="font-family: system-ui, sans-serif; line-height: 1.6">
+  <p>لديك دعوة للانضمام إلى متجر. اضغط الرابط لتسجيل الدخول وقبول الدعوة.</p>
+  <p dir="ltr">You have been invited to join a shop. Open the link to sign in and accept the invitation.</p>
+  <p><a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=email">قبول الدعوة / Accept the invitation</a></p>
+  <p style="color: #666; font-size: 12px">إذا لم تكن تتوقع هذه الرسالة فتجاهلها. / If you weren't expecting this, ignore it.</p>
+</div>

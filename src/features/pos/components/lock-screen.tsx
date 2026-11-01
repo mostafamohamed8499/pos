@@ -14,6 +14,7 @@ import { rememberKey, verifyPin } from "../offline/identity";
 import { createMemberKey, fromBase64, importSigningKey } from "../offline/keys";
 import { transport } from "../offline/transport";
 import { normalizeNumberInput } from "@/lib/numbers";
+import { isStrongPin } from "@/features/staff/schemas";
 import { Keypad } from "./keypad";
 
 /**
@@ -21,7 +22,9 @@ import { Keypad } from "./keypad";
  * works offline). Two first-time cases need the internet:
  * - an owner/manager not yet enrolled on this till: the server checks their PIN and the till keeps
  *   a key that signs only here (their keys are never pulled);
- * - the signed-in user with no PIN yet: they set one (every sale is signed).
+ * - the signed-in user with no PIN yet: they set one (every sale is signed);
+ * - a member whose PIN someone else set (new staff, reset): after their PIN they choose a new one
+ *   (change_pin_on_till checks the current PIN), so whoever set it can never sell as them.
  */
 export function LockScreen({
   db,
@@ -57,15 +60,65 @@ export function LockScreen({
     initialMemberId && usable.some((m) => m.memberId === initialMemberId) ? initialMemberId : null,
   );
   const [pin, setPin] = useState("");
+  // The PIN just accepted, while the member chooses a new one (must_change).
+  const [changing, setChanging] = useState<{ oldPin: string; newPin: string | null } | null>(null);
   const [error, setError] = useState<{ reason: string; until?: number } | null>(null);
   const [pending, startTransition] = useTransition();
   const pinRef = useRef<HTMLInputElement>(null);
   const member = usable.find((m) => m.memberId === selected) ?? null;
-  const mode = !member ? null : member.wrapped ? "unlock" : isApprover(member) ? "enroll" : "setPin";
+  const mode = !member ? null : changing ? "change" : member.wrapped ? "unlock" : isApprover(member) ? "enroll" : "setPin";
   const noPin = mode === "setPin";
+
+  /** New PIN typed twice, then saved online; approvers re-enroll on this till with it. */
+  function changePin(old: string) {
+    if (!member) return;
+    if (!changing?.newPin) {
+      if (!isStrongPin(pin)) return setError({ reason: "weak_pin" });
+      if (pin === old) return setError({ reason: "same_pin" });
+      setChanging({ oldPin: old, newPin: pin });
+      setPin("");
+      return;
+    }
+    if (pin !== changing.newPin) {
+      setChanging({ oldPin: old, newPin: null });
+      setPin("");
+      return setError({ reason: "pin_mismatch" });
+    }
+    const newPin = pin;
+    startTransition(async () => {
+      if (!navigator.onLine) return setError({ reason: "change_offline" });
+      const made = await createMemberKey(newPin);
+      const res = await transport.changePinOnTill({ registerId, deviceId, memberId: member.memberId, oldPin: old, newPin, ...made });
+      setPin("");
+      if (!res.ok) return setError({ reason: res.kind === "network" ? "change_offline" : (res.hint ?? "wrong_pin") });
+      if (!res.data.ok || !res.data.key_id) {
+        setChanging(null);
+        return setError({ reason: res.data.reason ?? "wrong_pin" });
+      }
+      if (isApprover(member)) {
+        // Their old till key was revoked with the PIN: enroll again with the new one.
+        const bound = await createMemberKey(newPin, undefined, await devicePepper(db));
+        const enrolled = await transport.enrollTillKey({ registerId, deviceId, memberId: member.memberId, pin: newPin, ...bound });
+        if (!enrolled.ok || !enrolled.data.ok || !enrolled.data.key_id) {
+          setChanging(null);
+          return setError({ reason: "offline" });
+        }
+        await db.tillKeys.put({ memberId: member.memberId, keyId: enrolled.data.key_id, wrapped: bound.wrapped });
+        await db.members.update(member.memberId, { mustChange: false, keyId: enrolled.data.key_id, wrapped: bound.wrapped });
+        rememberKey(member.memberId, await importSigningKey(fromBase64(bound.secret)), enrolled.data.key_id);
+      } else {
+        await db.members.update(member.memberId, { mustChange: false, keyId: res.data.key_id, wrapped: made.wrapped });
+        rememberKey(member.memberId, await importSigningKey(fromBase64(made.secret)), res.data.key_id);
+      }
+      setChanging(null);
+      onPinSet?.();
+      onUnlock({ ...member, mustChange: false });
+    });
+  }
 
   function submit() {
     if (!member || pin.length < 4) return;
+    if (mode === "change") return changePin(changing!.oldPin);
     if (mode === "enroll") {
       startTransition(async () => {
         if (!navigator.onLine) return setError({ reason: "offline" });
@@ -77,6 +130,7 @@ export function LockScreen({
         if (!res.ok) return setError({ reason: res.kind === "network" ? "offline" : (res.hint ?? "wrong_pin") });
         if (!res.data.ok || !res.data.key_id) return setError({ reason: res.data.reason ?? "wrong_pin" });
         await db.tillKeys.put({ memberId: member.memberId, keyId: res.data.key_id, wrapped: made.wrapped });
+        if (member.mustChange) return setChanging({ oldPin: pin, newPin: null });
         rememberKey(member.memberId, await importSigningKey(fromBase64(made.secret)), res.data.key_id);
         onUnlock(member);
       });
@@ -97,8 +151,9 @@ export function LockScreen({
       return;
     }
     startTransition(async () => {
-      const res = await verifyPin(db, member, pin, { keep: true });
+      const res = await verifyPin(db, member, pin, { keep: !member.mustChange });
       setPin("");
+      if (res.ok && member.mustChange) return setChanging({ oldPin: pin, newPin: null });
       if (res.ok) return onUnlock(member);
       setError({ reason: res.reason, until: res.lockedUntil });
     });
@@ -136,6 +191,7 @@ export function LockScreen({
                     className="h-12"
                     onClick={() => {
                       setSelected(m.memberId);
+                      setChanging(null);
                       setError(null);
                       setPin("");
                       pinRef.current?.focus();
@@ -151,6 +207,12 @@ export function LockScreen({
               <div>
                 <p className="font-medium">{t("setPinTitle")}</p>
                 <p className="text-sm text-muted-foreground">{t("setPinDescription")}</p>
+              </div>
+            )}
+            {mode === "change" && (
+              <div>
+                <p className="font-medium">{changing?.newPin ? t("changePinConfirm") : t("changePinTitle")}</p>
+                <p className="text-sm text-muted-foreground">{t("changePinDescription")}</p>
               </div>
             )}
             {mode === "enroll" && (
@@ -190,8 +252,8 @@ export function LockScreen({
                   : t(`errors.${error.reason}` as "errors.wrong_pin")}
               </p>
             )}
-            <Button type="submit" size="lg" className="h-12" disabled={!member || pending || pin.length < 4}>
-              {mode === "setPin" ? t("setPin") : mode === "enroll" ? t("enroll") : t("unlock")}
+            <Button type="submit" size="lg" className="h-12" disabled={!member || pending || pin.length < (mode === "change" ? 6 : 4)}>
+              {mode === "setPin" ? t("setPin") : mode === "enroll" ? t("enroll") : mode === "change" ? t("changePin") : t("unlock")}
             </Button>
           </form>
         </CardContent>

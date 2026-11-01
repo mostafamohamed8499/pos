@@ -2,7 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@/types/database";
 
-const PUBLIC_PATHS = ["/login", "/signup", "/auth"];
+// /pair: a fresh till enters its pairing code. /invite: the invitation link (accepting needs a sign-in).
+const PUBLIC_PATHS = ["/login", "/signup", "/auth", "/pair", "/invite"];
 
 function isPublicPath(pathname: string) {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));

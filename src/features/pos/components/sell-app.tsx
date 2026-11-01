@@ -25,7 +25,8 @@ import { SellScreen } from "./sell-screen";
 import { OpenShiftCard } from "./setup";
 import { ShiftReportDialog } from "./shift-report-dialog";
 
-export type TillSession = { userId: string; name: string | null; canForce: boolean };
+/** isDevice: a paired till's own session; it is no member of the till, someone always unlocks it. */
+export type TillSession = { userId: string; name: string | null; canForce: boolean; isDevice?: boolean };
 
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "dev";
 
@@ -180,23 +181,23 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
     );
   }
   if (!config || !loadedMembers) return <Centered busy text={t("starting")} />;
-  if (!sessionMember) {
+  if (!sessionMember && !session.isDevice) {
     return <Message icon={<MonitorSmartphoneIcon className="size-5" />} title={t("noAccessTitle")} description={t("noAccessDescription")} />;
   }
 
   const actor = actingMember ?? sessionMember;
+  const sessionMemberId = sessionMember?.memberId ?? null;
   // Every sale is signed: the member selling unlocks the till with their PIN after every page load
   // (the signed-in user without a PIN sets one on the lock screen first).
-  const needsPin = !unlockedKey(actor.memberId);
-  if (locked || needsPin || (actor.memberId !== sessionMember.memberId && !unlockedKey(actor.memberId))) {
+  if (!actor || locked || !unlockedKey(actor.memberId)) {
     return (
       <LockScreen
         db={db}
         registerId={registerId}
         deviceId={deviceId}
         members={members}
-        sessionMemberId={sessionMember.memberId}
-        initialMemberId={locked ? null : actor.memberId}
+        sessionMemberId={sessionMemberId}
+        initialMemberId={locked || !actor ? null : actor.memberId}
         storeName={config.store.name}
         registerName={config.register.name}
         onPinSet={() => engine.kick(0)}
@@ -215,7 +216,7 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
     config,
     deviceId,
     members,
-    sessionMemberId: sessionMember.memberId,
+    sessionMemberId,
     actor: { memberId: actor.memberId, userId: actor.userId, name: actor.name, role: actor.role },
     lock,
     onShiftClosed,
@@ -235,7 +236,7 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
           storeName={config.store.name}
           defaultCash={lastClosed?.counted ?? null}
           onOpen={async (openingCash) => {
-            await queueOpenShift(db, registerId, openingCash, actor, sessionMember.memberId);
+            await queueOpenShift(db, registerId, openingCash, actor, sessionMemberId);
             engine.kick();
           }}
         />

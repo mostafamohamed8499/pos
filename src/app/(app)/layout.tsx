@@ -6,10 +6,10 @@ import { AppSidebar } from "@/components/layout/app-sidebar";
 import { LocaleSwitcher } from "@/components/layout/locale-switcher";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 import { StoreSwitcher } from "@/components/layout/store-switcher";
-import { requireAppContextWithPin } from "@/lib/auth";
+import { requireBackOffice } from "@/lib/auth";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
-  const ctx = await requireAppContextWithPin();
+  const ctx = await requireBackOffice();
   const tNav = await getTranslations("nav");
   const sidebarCookie = (await cookies()).get("sidebar_state")?.value;
   const sidebarOpen = sidebarCookie !== "false";
