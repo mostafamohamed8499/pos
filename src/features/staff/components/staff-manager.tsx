@@ -51,6 +51,8 @@ export type StaffRow = {
   has_pin: boolean;
   must_change: boolean;
   deactivated_at: string | null;
+  /** The founding owner (or whoever they transferred to): changed only by an ownership transfer. */
+  is_primary: boolean;
 };
 export type InvitationRow = { id: string; email: string; role: "owner" | "manager"; expires_at: string; store_ids: string[] };
 type Store = { id: string; name: string };
@@ -136,7 +138,14 @@ export function StaffManager({
                       </div>
                     )}
                   </TableCell>
-                  <TableCell>{tRoles(m.role)}</TableCell>
+                  <TableCell>
+                    {tRoles(m.role)}
+                    {m.is_primary && (
+                      <Badge variant="outline" className="ms-2">
+                        {t("primaryOwner")}
+                      </Badge>
+                    )}
+                  </TableCell>
                   <TableCell className="max-w-56 truncate">
                     {m.role === "owner"
                       ? t("allBranches")
@@ -164,16 +173,18 @@ export function StaffManager({
                     )}
                   </TableCell>
                   <TableCell className="text-end">
-                    {!self && (isOwner || (m.role === "cashier" && m.store_ids.every((id) => storeName(id) !== undefined))) && (
+                    {!self && !m.is_primary && (isOwner || (m.role === "cashier" && m.store_ids.every((id) => storeName(id) !== undefined))) && (
                       <div className="flex justify-end gap-1">
                         {m.status === "active" && (
                           <>
                             <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "edit", row: m })}>
                               {t("edit")}
                             </Button>
-                            <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "pin", row: m })}>
-                              {t("resetPin")}
-                            </Button>
+                            {m.role !== "owner" && (
+                              <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "pin", row: m })}>
+                                {t("resetPin")}
+                              </Button>
+                            )}
                           </>
                         )}
                         <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "status", row: m })}>
@@ -238,6 +249,19 @@ function StorePicker({ stores, value, onChange }: { stores: Store[]; value: stri
   );
 }
 
+/** The acting owner's own PIN, to confirm a change to another owner. */
+function OwnerPinField({ value, onChange, hint }: { value: string; onChange: (v: string) => void; hint: string }) {
+  const t = useTranslations("staff");
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor="owner-pin">{t("yourPin")}</Label>
+      <Input id="owner-pin" type="password" inputMode="numeric" autoComplete="off" dir="ltr" value={value}
+        onChange={(e) => onChange(pinDigits(e.target.value))} />
+      <p className="text-xs text-muted-foreground">{hint}</p>
+    </div>
+  );
+}
+
 function FormError({ children }: { children: ReactNode }) {
   return (
     <p role="alert" className="text-sm text-destructive">
@@ -258,22 +282,34 @@ function StaffDialog({ stores, isOwner, row, onClose }: { stores: Store[]; isOwn
   const [storeIds, setStoreIds] = useState<string[]>(row?.store_ids ?? (stores.length === 1 ? [stores[0].id] : []));
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [ownerPin, setOwnerPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const editsName = !row || row.login === "pin";
+  // Demoting another owner: the acting owner confirms with their own PIN (checked by the server).
+  const demotesOwner = row?.role === "owner" && role !== "owner";
 
   function submit() {
     setError(null);
     if (editsName && name.trim().length < 2) return setError("name");
     if (role !== "owner" && storeIds.length === 0) return setError("stores");
+    if (demotesOwner && !/^\d{4,6}$/.test(ownerPin)) return setError("pin_required");
     if (!row) {
       if (!isStrongPin(pin)) return setError("weak_pin");
       if (pin !== confirm) return setError("mismatch");
     }
     startTransition(async () => {
       const res = row
-        ? await updateStaff({ memberId: row.member_id, name: editsName ? name : undefined, phone: editsName ? phone : undefined, role, storeIds })
+        ? await updateStaff({
+            memberId: row.member_id,
+            name: editsName ? name : undefined,
+            phone: editsName ? phone : undefined,
+            role,
+            storeIds: role === "owner" ? [] : storeIds,
+            pin: demotesOwner ? ownerPin : undefined,
+          })
         : await addStaff({ name, phone, role: role as "cashier" | "manager", storeIds, key: { pin, ...(await createMemberKey(pin)) } });
+      setOwnerPin("");
       if (!res.ok) {
         const field = res.fieldErrors && Object.values(res.fieldErrors)[0];
         return setError(typeof field === "string" ? field : res.error);
@@ -309,21 +345,21 @@ function StaffDialog({ stores, isOwner, row, onClose }: { stores: Store[]; isOwn
               </div>
             </div>
           )}
-          {row?.role !== "owner" && (
-            <div className="flex flex-col gap-1.5">
-              <Label>{t("role")}</Label>
-              <Select value={role} onValueChange={(v) => setRole(v as StaffRow["role"])} disabled={!isOwner}>
-                <SelectTrigger aria-label={t("role")}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="cashier">{tRoles("cashier")}</SelectItem>
-                  {isOwner && <SelectItem value="manager">{tRoles("manager")}</SelectItem>}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+          <div className="flex flex-col gap-1.5">
+            <Label>{t("role")}</Label>
+            <Select value={role} onValueChange={(v) => setRole(v as StaffRow["role"])} disabled={!isOwner}>
+              <SelectTrigger aria-label={t("role")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {row?.role === "owner" && <SelectItem value="owner">{tRoles("owner")}</SelectItem>}
+                <SelectItem value="cashier">{tRoles("cashier")}</SelectItem>
+                {isOwner && <SelectItem value="manager">{tRoles("manager")}</SelectItem>}
+              </SelectContent>
+            </Select>
+          </div>
           {role !== "owner" && <StorePicker stores={stores} value={storeIds} onChange={setStoreIds} />}
+          {demotesOwner && <OwnerPinField value={ownerPin} onChange={setOwnerPin} hint={t("demoteOwnerHint")} />}
           {!row && <PinFields pin={pin} confirm={confirm} onPin={setPin} onConfirm={setConfirm} />}
           {error && <FormError>{errorText(error)}</FormError>}
           <DialogFooter>
@@ -388,7 +424,11 @@ function StatusDialog({ row, onClose }: { row: StaffRow; onClose: () => void }) 
   const t = useTranslations("staff");
   const errorText = useErrorText();
   const [pending, startTransition] = useTransition();
+  const [ownerPin, setOwnerPin] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const deactivate = row.status === "active";
+  // Any change to who holds owner rights (removing or giving back) needs the acting owner's PIN.
+  const needsPin = row.role === "owner";
   return (
     <AlertDialog open onOpenChange={(o) => !o && onClose()}>
       <AlertDialogContent>
@@ -396,15 +436,21 @@ function StatusDialog({ row, onClose }: { row: StaffRow; onClose: () => void }) 
           <AlertDialogTitle>{deactivate ? t("deactivateTitle", { name: row.name ?? "" }) : t("reactivateTitle", { name: row.name ?? "" })}</AlertDialogTitle>
           <AlertDialogDescription>{deactivate ? t("deactivateDescription") : t("reactivateDescription")}</AlertDialogDescription>
         </AlertDialogHeader>
+        {needsPin && (
+          <OwnerPinField value={ownerPin} onChange={setOwnerPin} hint={deactivate ? t("deactivateOwnerHint") : t("reactivateOwnerHint")} />
+        )}
+        {error && <FormError>{errorText(error)}</FormError>}
         <AlertDialogFooter>
           <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
           <AlertDialogAction
-            disabled={pending}
+            disabled={pending || (needsPin && ownerPin.length < 4)}
             onClick={(e) => {
               e.preventDefault();
+              setError(null);
               startTransition(async () => {
-                const res = await setStaffStatus(row.member_id, !deactivate);
-                if (!res.ok) return void toast.error(errorText(res.error));
+                const res = await setStaffStatus(row.member_id, !deactivate, needsPin ? ownerPin : undefined);
+                setOwnerPin("");
+                if (!res.ok) return setError(res.error);
                 toast.success(deactivate ? t("deactivated") : t("reactivated"));
                 onClose();
               });
@@ -445,6 +491,7 @@ function InviteDialog({ stores, onClose }: { stores: Store[]; onClose: () => voi
   const [role, setRole] = useState<"manager" | "owner">("manager");
   const [storeIds, setStoreIds] = useState<string[]>(stores.length === 1 ? [stores[0].id] : []);
   const [result, setResult] = useState<{ link: string; emailSent: boolean } | null>(null);
+  const [ownerPin, setOwnerPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   return (
@@ -469,7 +516,8 @@ function InviteDialog({ stores, onClose }: { stores: Store[]; onClose: () => voi
               setError(null);
               if (role === "manager" && storeIds.length === 0) return setError("stores");
               startTransition(async () => {
-                const res = await inviteMember({ email, role, storeIds });
+                const res = await inviteMember({ email, role, storeIds, pin: role === "owner" ? ownerPin : undefined });
+                setOwnerPin("");
                 if (!res.ok) {
                   const field = res.fieldErrors && Object.values(res.fieldErrors)[0];
                   return setError(typeof field === "string" ? field : res.error);
@@ -495,6 +543,7 @@ function InviteDialog({ stores, onClose }: { stores: Store[]; onClose: () => voi
               </Select>
             </div>
             {role === "manager" && <StorePicker stores={stores} value={storeIds} onChange={setStoreIds} />}
+            {role === "owner" && <OwnerPinField value={ownerPin} onChange={setOwnerPin} hint={t("inviteOwnerHint")} />}
             {error && <FormError>{errorText(error)}</FormError>}
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={onClose}>

@@ -53,7 +53,7 @@ export const getMemberships = cache(async (userId: string) => {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("org_members")
-    .select("role, kind, org:organizations!inner(id, name)")
+    .select("role, kind, org:organizations!org_members_org_id_fkey!inner(id, name)")
     .eq("user_id", userId)
     .eq("status", "active")
     .order("created_at");

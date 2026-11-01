@@ -47,6 +47,8 @@ export const updateStaffSchema = z.object({
   phone: phone.optional(),
   role: z.enum(["owner", "manager", "cashier"]),
   storeIds: z.array(z.uuid()).max(100),
+  /** The acting owner's PIN, when demoting another owner. */
+  pin: z.string().regex(/^\d{4,6}$/).optional(),
 });
 
 export const inviteSchema = z
@@ -54,6 +56,8 @@ export const inviteSchema = z
     email: z.string().trim().toLowerCase().max(254, "email").pipe(z.email("email")),
     role: z.enum(["manager", "owner"]),
     storeIds: z.array(z.uuid()).max(100),
+    /** The acting owner's PIN, when inviting an owner. */
+    pin: z.string().regex(/^\d{4,6}$/).optional(),
   })
   .refine((v) => v.role === "owner" || v.storeIds.length > 0, { message: "stores", path: ["storeIds"] });
 
@@ -96,6 +100,9 @@ export const STAFF_ERRORS = [
   "too_many_attempts",
   "no_pin",
   "pending",
+  "primary_owner",
+  "pin_required",
+  "too_many_invitations",
 ] as const;
 export type StaffError = (typeof STAFF_ERRORS)[number];
 

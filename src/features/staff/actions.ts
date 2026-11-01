@@ -7,6 +7,7 @@ import { z } from "zod";
 import { fail, ok, type ActionResult } from "@/lib/action-result";
 import { ACTIVE_ORG_COOKIE, ACTIVE_STORE_COOKIE, requireAppContext, requireEditor } from "@/lib/auth";
 import { normalizePairingCode } from "@/lib/pairing-code";
+import { sendEmail } from "@/lib/email";
 import { createAdminClient, createInertAccount, deleteAccount } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { POS_REGISTER_COOKIE } from "@/features/pos/queries";
@@ -19,6 +20,8 @@ import {
   transferSchema,
   updateStaffSchema,
 } from "./schemas";
+import { invitationEmail, ownerNoticeEmail } from "./emails";
+import { lookupInvitation, tokenSchema } from "./invitations";
 
 // Staff, invitations, pairing and ownership. Every rule (roles, branches, plan limits) is checked by
 // the database RPCs; these actions re-validate input, re-check the session, and translate hints.
@@ -92,26 +95,72 @@ export async function updateStaff(input: z.input<typeof updateStaffSchema>): Pro
     return { ok: false, error: "validation", fieldErrors };
   }
   const supabase = await createClient();
-  const { error } = await supabase.rpc("update_staff", {
+  const { data, error } = await supabase.rpc("update_staff", {
     p_member_id: parsed.data.memberId,
     p_name: parsed.data.name ?? "",
     p_phone: parsed.data.phone ?? "",
     p_role: parsed.data.role,
     p_store_ids: parsed.data.storeIds,
+    p_pin: parsed.data.pin ?? "",
   });
+  return afterOwnerRule(data, error);
+}
+
+/** Deactivating another owner needs the acting owner's PIN (the database checks it). */
+export async function setStaffStatus(memberId: string, active: boolean, pin?: string): Promise<ActionResult> {
+  await requireEditor();
+  if (!z.uuid().safeParse(memberId).success || (pin !== undefined && !/^\d{4,6}$/.test(pin))) {
+    return { ok: false, error: "unexpectedError" };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_staff_status", {
+    p_member_id: memberId,
+    p_active: active === true,
+    p_pin: pin ?? "",
+  });
+  return afterOwnerRule(data, error);
+}
+
+/** {ok} or {ok: false, reason} from the owner rules; then the queued owner notices go out. */
+async function afterOwnerRule(data: unknown, error: Hinted): Promise<ActionResult> {
   if (error) return refused(error);
+  const r = data as { ok: boolean; reason?: string } | null;
+  if (r && !r.ok) {
+    revalidatePath("/staff");
+    return { ok: false, error: staffError(r.reason) };
+  }
+  // The change is committed: a mail problem never turns it into a reported failure (it stays queued).
+  try {
+    await deliverPendingEmails();
+  } catch (e) {
+    console.error("owner notices not sent", e instanceof Error ? e.message : e);
+  }
   revalidatePath("/staff");
   return ok();
 }
 
-export async function setStaffStatus(memberId: string, active: boolean): Promise<ActionResult> {
-  await requireEditor();
-  if (!z.uuid().safeParse(memberId).success) return { ok: false, error: "unexpectedError" };
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("set_staff_status", { p_member_id: memberId, p_active: active === true });
-  if (error) return refused(error);
-  revalidatePath("/staff");
-  return ok();
+/**
+ * Sends what the database queued (private.email_outbox, written with the change it reports). An
+ * email that fails stays queued (up to 5 tries) and goes with the next owner change.
+ */
+async function deliverPendingEmails() {
+  const admin = createAdminClient();
+  const { data } = await admin.rpc("claim_pending_emails", { p_limit: 20 });
+  for (const e of data ?? []) {
+    const d = e.data as { actor_name?: string | null; owner_name?: string | null; new_role?: "manager" | "cashier" | null; at?: string };
+    const sent = await sendEmail(
+      ownerNoticeEmail({
+        to: e.to_email,
+        orgName: e.org_name,
+        kind: e.kind as "owner_demoted" | "owner_deactivated" | "owner_added",
+        actorName: d.actor_name ?? null,
+        ownerName: d.owner_name ?? null,
+        newRole: d.new_role ?? null,
+        at: d.at ?? new Date().toISOString(),
+      }),
+    );
+    await admin.rpc("mark_email_sent", { p_id: e.id, p_error: sent ? undefined : "smtp" });
+  }
 }
 
 export async function resetStaffPin(memberId: string, key: z.input<typeof pinKeySchema>): Promise<ActionResult> {
@@ -155,17 +204,25 @@ export async function transferOwnership(
 // Invitations
 // ---------------------------------------------------------------------------
 
+type InvitationSecrets = { token: string; verify: string; email: string; role: "owner" | "manager"; org_name: string; expires_at: string };
+
 /**
- * Sends the invitation link through Supabase Auth's mailer as a sign-in link (the template points at
- * /auth/confirm, which then opens /invite/<token>). A failed send still leaves the link to copy.
+ * The app emails the invitation itself (no auth account is made for the address). The emailed link
+ * carries `v`, a second secret only the mailbox gets: the owner's copyable link leaves it out.
  */
-async function sendInvitationEmail(email: string, token: string): Promise<boolean> {
+async function sendInvitationEmail(inv: InvitationSecrets): Promise<boolean> {
+  const link = `${siteUrl()}/invite/${inv.token}?v=${inv.verify}`;
+  return sendEmail(invitationEmail({ to: inv.email, orgName: inv.org_name, role: inv.role, link, expiresAt: inv.expires_at }));
+}
+
+/** A sign-in link from Supabase Auth to an account that already exists (never creates one). */
+async function sendSignInLink(email: string, token: string): Promise<boolean> {
   const anon = createSupabaseClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false, flowType: "implicit" },
   });
   const { error } = await anon.auth.signInWithOtp({
     email,
-    options: { shouldCreateUser: true, emailRedirectTo: `${siteUrl()}/auth/confirm?next=/invite/${token}` },
+    options: { shouldCreateUser: false, emailRedirectTo: `${siteUrl()}/auth/confirm?next=/invite/${token}` },
   });
   return !error;
 }
@@ -186,12 +243,15 @@ export async function inviteMember(
     p_email: parsed.data.email,
     p_role: parsed.data.role,
     p_store_ids: parsed.data.role === "owner" ? [] : parsed.data.storeIds,
+    p_pin: parsed.data.role === "owner" ? (parsed.data.pin ?? "") : "",
   });
   if (error) return refused(error);
-  const { token, email } = data as { token: string; email: string };
-  const emailSent = await sendInvitationEmail(email, token);
+  const r = data as { ok: boolean; reason?: string };
+  if (!r.ok) return { ok: false, error: staffError(r.reason) };
+  const inv = data as InvitationSecrets;
+  const emailSent = await sendInvitationEmail(inv);
   revalidatePath("/staff");
-  return ok({ link: `${siteUrl()}/invite/${token}`, emailSent });
+  return ok({ link: `${siteUrl()}/invite/${inv.token}`, emailSent });
 }
 
 export async function resendInvitation(id: string): Promise<ActionResult<{ link: string; emailSent: boolean }>> {
@@ -200,10 +260,10 @@ export async function resendInvitation(id: string): Promise<ActionResult<{ link:
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("resend_invitation", { p_id: id });
   if (error) return refused(error);
-  const { token, email } = data as { token: string; email: string };
-  const emailSent = await sendInvitationEmail(email, token);
+  const inv = data as InvitationSecrets;
+  const emailSent = await sendInvitationEmail(inv);
   revalidatePath("/staff");
-  return ok({ link: `${siteUrl()}/invite/${token}`, emailSent });
+  return ok({ link: `${siteUrl()}/invite/${inv.token}`, emailSent });
 }
 
 export async function revokeInvitation(id: string): Promise<ActionResult> {
@@ -230,28 +290,88 @@ export async function acceptInvitation(input: z.input<typeof acceptSchema>): Pro
   const parsed = acceptSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "password" };
   const supabase = await createClient();
+  // The password and the other sessions go first: no membership for an account whose old password
+  // (someone may have pre-registered the address) still works.
+  const { error: passwordError } = await supabase.auth.updateUser({ password: parsed.data.password });
+  if (passwordError) return { ok: false, error: "password_not_set" };
+  await supabase.auth.signOut({ scope: "others" });
   const { data, error } = await supabase.rpc("accept_invitation", { p_token: parsed.data.token });
   if (error) {
     const hint = error.hint ?? "";
     return { ok: false, error: hint.startsWith("invitation_") || hint === "already_member" || hint === "plan_limit_staff" ? hint : "unexpectedError" };
   }
-  const { error: passwordError } = await supabase.auth.updateUser({ password: parsed.data.password });
-  await supabase.auth.signOut({ scope: "others" });
-  if (passwordError) return { ok: false, error: "password_not_set" };
   const jar = await cookies();
   jar.set(ACTIVE_ORG_COOKIE, (data as { org_id: string }).org_id, { path: "/", sameSite: "lax", httpOnly: true, maxAge: YEAR });
   jar.delete(ACTIVE_STORE_COOKIE);
   return ok();
 }
 
-/** Signed in with a password: sends this account a sign-in link that comes back to the invitation. */
+/**
+ * The invitee's way in, emailed to the invited address only: an existing account gets a Supabase
+ * sign-in link; a new address gets a fresh invitation link with the email-only secret (no account).
+ */
 export async function emailMeInvitationLink(token: string): Promise<ActionResult> {
-  if (typeof token !== "string" || token.length < 20 || token.length > 100) return { ok: false, error: "invitation_invalid" };
+  if (!tokenSchema.safeParse(token).success) return { ok: false, error: "invitation_invalid" };
+  const inv = await lookupInvitation(token, null);
+  if (inv.status !== "pending" || !inv.email) return { ok: false, error: "invitation_invalid" };
+  if (inv.has_account) return (await sendSignInLink(inv.email, token)) ? ok() : { ok: false, error: "unexpected" };
+  const { data, error } = await createAdminClient().rpc("new_invitation_verification", { p_token: token });
+  if (error) return { ok: false, error: error.hint === "too_soon" || error.hint === "too_many_emails" ? error.hint : "invitation_invalid" };
+  const fresh = data as Omit<InvitationSecrets, "token">;
+  return (await sendInvitationEmail({ ...fresh, token })) ? ok() : { ok: false, error: "unexpected" };
+}
+
+const newAccountSchema = z.object({
+  token: tokenSchema,
+  verify: z.string().min(20).max(100),
+  name: z.string().trim().min(2).max(100),
+  password: z.string().min(8).max(200),
+});
+
+/**
+ * A new address accepts: only from the emailed link (verify), and only now is the account made.
+ * accept_invitation_new_account checks the link again and links the account; refused, it's deleted.
+ */
+export async function acceptInvitationNewAccount(input: z.input<typeof newAccountSchema>): Promise<ActionResult> {
+  const parsed = newAccountSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.path[0] === "name" ? "name" : "password" };
+  const { token, verify, name, password } = parsed.data;
+  const inv = await lookupInvitation(token, verify);
+  if (inv.status !== "pending" || !inv.email) return { ok: false, error: `invitation_${inv.status === "accepted" ? "used" : inv.status === "expired" ? "expired" : "invalid"}` };
+  if (!inv.verified) return { ok: false, error: "invitation_reauth" };
+  if (inv.has_account) return { ok: false, error: "has_account" };
+
+  const admin = createAdminClient();
+  const { data: created, error: createError } = await admin.auth.admin.createUser({
+    email: inv.email,
+    password,
+    email_confirm: true, // the emailed link (verify) proved the mailbox
+    user_metadata: { full_name: name },
+  });
+  if (createError || !created.user) {
+    const code = createError?.code;
+    return { ok: false, error: code === "weak_password" ? "password" : code === "email_exists" ? "has_account" : "unexpectedError" };
+  }
+  const { data, error } = await admin.rpc("accept_invitation_new_account", {
+    p_token: token,
+    p_verify: verify,
+    p_user_id: created.user.id,
+  });
+  if (error) {
+    // Delete only on a refusal: without an answer the accept may have committed.
+    const { data: joined } = await admin.from("org_members").select("id").eq("user_id", created.user.id).maybeSingle();
+    if (!joined) await deleteAccount(created.user.id);
+    const hint = error.hint ?? "";
+    return { ok: false, error: hint.startsWith("invitation_") || hint === "plan_limit_staff" ? hint : "unexpectedError" };
+  }
+
   const supabase = await createClient();
-  const { data } = await supabase.rpc("get_invitation", { p_token: token });
-  const inv = data as { status?: string; email?: string; email_matches?: boolean } | null;
-  if (inv?.status !== "pending" || !inv.email_matches || !inv.email) return { ok: false, error: "invitation_invalid" };
-  return (await sendInvitationEmail(inv.email, token)) ? ok() : { ok: false, error: "unexpected" };
+  await supabase.auth.signOut({ scope: "local" });
+  await supabase.auth.signInWithPassword({ email: inv.email, password });
+  const jar = await cookies();
+  jar.set(ACTIVE_ORG_COOKIE, (data as { org_id: string }).org_id, { path: "/", sameSite: "lax", httpOnly: true, maxAge: YEAR });
+  jar.delete(ACTIVE_STORE_COOKIE);
+  return ok();
 }
 
 // ---------------------------------------------------------------------------

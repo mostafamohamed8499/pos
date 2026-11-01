@@ -15,12 +15,13 @@ pnpm install
 pnpm exec supabase start     # first run downloads the Supabase images
 pnpm db:reset                # migrations + demo seed
 cp .env.example .env.local   # then fill the keys from: pnpm exec supabase status -o env
-                             # (PUBLISHABLE_KEY, and SERVICE_ROLE_KEY for staff/till pairing; server only)
+                             # (PUBLISHABLE_KEY, and SERVICE_ROLE_KEY for staff/till pairing; server only;
+                             #  SMTP_* defaults point at Mailpit). Production: see "Launch checklist" in CLAUDE.md.
 pnpm dev
 ```
 
 Open http://localhost:3000 and sign up, or use a demo account from `supabase/seed.sql`.
-Local emails (invitations, signup confirmation when enabled) land in Mailpit at http://127.0.0.1:54324.
+Local emails (invitations, owner notices, sign-in links) land in Mailpit at http://127.0.0.1:54324 (SMTP on 54325).
 Auth email templates live in `supabase/templates/`; production needs the same templates and the
 `/auth/confirm**` redirect URL in the Supabase dashboard.
 
