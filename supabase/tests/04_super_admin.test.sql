@@ -3,7 +3,7 @@ begin;
 \ir fixtures/tenants.psql
 select no_plan();
 
-select tests.login_as('55555555-5555-5555-5555-555555555555');
+select tests.login_as('55555555-5555-5555-5555-555555555555', 'aal2');
 
 select cmp_ok(tests.visible_count(t, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), '>', 0::bigint,
               format('super admin reads org A %s', t))
@@ -25,11 +25,11 @@ select throws_ok($$ insert into public.orders (org_id, store_id, register_id, cl
 
 select results_eq($$ with u as (update public.subscriptions set status = 'active'
   where org_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' returning 1) select count(*) from u $$,
-  $$ values (1::bigint) $$, 'super admin can change a subscription');
+  $$ values (0::bigint) $$, 'super admin changes subscriptions only through the audited RPCs');
 
 select results_eq($$ with u as (update public.plans set price_monthly = 35000 where code = 'starter' returning 1)
   select count(*) from u $$,
-  $$ values (1::bigint) $$, 'super admin can change plans');
+  $$ values (0::bigint) $$, 'super admin changes plans only through admin_save_plan');
 
 select tests.logout();
 

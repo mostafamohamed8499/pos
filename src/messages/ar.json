@@ -94,6 +94,7 @@
     "trialing": "تجريبي",
     "active": "نشط",
     "past_due": "متأخر السداد",
+    "restricted": "موقوف",
     "canceled": "ملغي"
   },
   "nav": {

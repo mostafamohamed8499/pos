@@ -631,7 +631,7 @@ select is(tests.hint_of($$ select public.open_shift('a1e00000-0000-0000-0000-000
   'a user with no org cannot open shifts');
 select tests.logout();
 
-select tests.login_as('55555555-5555-5555-5555-555555555555');
+select tests.login_as('55555555-5555-5555-5555-555555555555', 'aal2');
 select is(tests.hint_of($$ select public.complete_order(tests.payload(gen_random_uuid(),
     '[{"variant_id":"a5000000-0000-0000-0000-000000000002","quantity":1,"unit_price":1000}]',
     '[{"method":"cash","amount":1000}]', 1000)) $$), 'not_allowed', 'super admin reads but never writes sales');

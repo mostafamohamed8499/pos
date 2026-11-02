@@ -15,10 +15,11 @@ create schema tests;
 grant usage on schema tests to authenticated, anon;
 
 -- Impersonate a user for the rest of the transaction (use `reset role` to go back).
-create function tests.login_as(p_user_id uuid) returns void language plpgsql as $$
+-- p_aal: 'aal2' = a session that passed MFA (super admins need it for everything).
+create function tests.login_as(p_user_id uuid, p_aal text default 'aal1') returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claims',
-    json_build_object('sub', p_user_id, 'role', 'authenticated')::text, true);
+    json_build_object('sub', p_user_id, 'role', 'authenticated', 'aal', p_aal)::text, true);
   perform set_config('role', 'authenticated', true);
 end;
 $$;
@@ -91,7 +92,8 @@ create function tests.tenant_tables() returns setof text language sql immutable 
     'register_counters', 'member_pins', 'discount_approvals',
     'variant_price_history', 'sync_flags', 'sync_failures', 'held_orders', 'register_devices',
     'role_permissions', 'cash_movements', 'pos_events',
-    'pairing_codes', 'invitations', 'invitation_stores'
+    'pairing_codes', 'invitations', 'invitation_stores',
+    'billing_payments', 'billing_invoices'
   ]);
 $$;
 
@@ -309,3 +311,22 @@ insert into public.invitations (id, org_id, email, role, token_hash, expires_at,
 insert into public.invitation_stores (invitation_id, store_id, org_id) values
   ('a1a00000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),
   ('b1a00000-0000-0000-0000-000000000001', 'b1000000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+
+-- ---------------------------------------------------------------------------
+-- Billing (Phase 7): one approved payment and its invoice per org
+-- ---------------------------------------------------------------------------
+insert into public.billing_payments (id, org_id, client_uuid, plan_id, billing_interval, kind, quote, subtotal,
+                                     vat_amount, total, quote_expires_at, provider, method, reference, status,
+                                     created_by, submitted_at, decided_at, decided_via)
+select v.id, v.org_id, gen_random_uuid(), p.id, 'month', 'new', '{}', 60000, 8400, 68400, now() + interval '7 days',
+       'manual', 'instapay', v.ref, 'approved', v.owner, now(), now(), 'admin'
+from (values
+  ('a9a00000-0000-0000-0000-000000000001'::uuid, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid, 'FIXTURE-A-0001',
+   '11111111-1111-1111-1111-111111111111'::uuid),
+  ('b9a00000-0000-0000-0000-000000000001'::uuid, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'::uuid, 'FIXTURE-B-0001',
+   '22222222-2222-2222-2222-222222222222'::uuid)) v(id, org_id, ref, owner)
+cross join public.plans p where p.code = 'pro';
+
+insert into public.billing_invoices (org_id, payment_id, number, snapshot, subtotal, vat_amount, total) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a9a00000-0000-0000-0000-000000000001', 'INV-2000-000001', '{}', 60000, 8400, 68400),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b9a00000-0000-0000-0000-000000000001', 'INV-2000-000002', '{}', 60000, 8400, 68400);

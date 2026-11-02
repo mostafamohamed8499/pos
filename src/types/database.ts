@@ -25,6 +25,58 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"billing_invoices": {
+                  Row: {
+                    "id": string,"issued_at": string,"number": string,"org_id": string,"payment_id": string,"snapshot": NonNullable<Json>,"subtotal": number,"total": number,"vat_amount": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: string,"issued_at"?: string,"number": string,"org_id": string,"payment_id": string,"snapshot": NonNullable<Json>,"subtotal": number,"total": number,"vat_amount": number
+                  }
+                  Update: {
+                    "id"?: string,"issued_at"?: string,"number"?: string,"org_id"?: string,"payment_id"?: string,"snapshot"?: NonNullable<Json>,"subtotal"?: number,"total"?: number,"vat_amount"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "billing_invoices_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "billing_invoices_payment_id_org_id_fkey"
+      columns: ["payment_id","org_id"]
+isOneToOne: false
+      referencedRelation: "billing_payments"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"billing_payments": {
+                  Row: {
+                    "billing_interval": Database["public"]['Enums']["billing_interval"],"client_uuid": string,"created_at": string,"created_by": string,"decided_at": string | null,"decided_by": string | null,"decided_via": string | null,"id": string,"kind": string,"method": string | null,"org_id": string,"plan_id": string,"provider": string,"provider_ref": string | null,"quote": NonNullable<Json>,"quote_expires_at": string,"receipt_path": string | null,"receipt_sha256": string | null,"reference": string | null,"reference_norm": string | null,"refund_note": string | null,"refunded_amount": number | null,"refunded_at": string | null,"reject_reason": string | null,"status": string,"submitted_at": string | null,"subtotal": number,"total": number,"updated_at": string,"vat_amount": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "billing_interval": Database["public"]['Enums']["billing_interval"],"client_uuid": string,"created_at"?: string,"created_by"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_via"?: string | null,"id"?: string,"kind": string,"method"?: string | null,"org_id": string,"plan_id": string,"provider": string,"provider_ref"?: string | null,"quote": NonNullable<Json>,"quote_expires_at": string,"receipt_path"?: string | null,"receipt_sha256"?: string | null,"reference"?: string | null,"reference_norm"?: never,"refund_note"?: string | null,"refunded_amount"?: number | null,"refunded_at"?: string | null,"reject_reason"?: string | null,"status"?: string,"submitted_at"?: string | null,"subtotal": number,"total": number,"updated_at"?: string,"vat_amount": number
+                  }
+                  Update: {
+                    "billing_interval"?: Database["public"]['Enums']["billing_interval"],"client_uuid"?: string,"created_at"?: string,"created_by"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_via"?: string | null,"id"?: string,"kind"?: string,"method"?: string | null,"org_id"?: string,"plan_id"?: string,"provider"?: string,"provider_ref"?: string | null,"quote"?: NonNullable<Json>,"quote_expires_at"?: string,"receipt_path"?: string | null,"receipt_sha256"?: string | null,"reference"?: string | null,"reference_norm"?: never,"refund_note"?: string | null,"refunded_amount"?: number | null,"refunded_at"?: string | null,"reject_reason"?: string | null,"status"?: string,"submitted_at"?: string | null,"subtotal"?: number,"total"?: number,"updated_at"?: string,"vat_amount"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "billing_payments_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "billing_payments_plan_id_fkey"
+      columns: ["plan_id"]
+isOneToOne: false
+      referencedRelation: "plans"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"cash_movements": {
                   Row: {
                     "amount": number,"approved_by": string | null,"client_created_at": string | null,"client_uuid": string,"created_at": string,"created_by": string,"id": string,"kind": string,"member_id": string,"org_id": string,"photo_path": string | null,"reason": string,"register_id": string,"shift_id": string,"store_id": string,"synced_by": string | null
@@ -513,14 +565,14 @@ isOneToOne: false
                   ]
                 },"plans": {
                   Row: {
-                    "code": string,"created_at": string,"id": string,"is_active": boolean,"is_default": boolean,"limits": NonNullable<Json>,"name_ar": string,"name_en": string,"price_monthly": number,"sort_order": number,"trial_days": number,"updated_at": string
+                    "code": string,"created_at": string,"features": NonNullable<Json>,"id": string,"is_active": boolean,"is_default": boolean,"limits": NonNullable<Json>,"name_ar": string,"name_en": string,"price_monthly": number,"price_yearly": number,"sort_order": number,"trial_days": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"is_default"?: boolean,"limits"?: NonNullable<Json>,"name_ar": string,"name_en": string,"price_monthly": number,"sort_order"?: number,"trial_days"?: number,"updated_at"?: string
+                    "code": string,"created_at"?: string,"features"?: NonNullable<Json>,"id"?: string,"is_active"?: boolean,"is_default"?: boolean,"limits"?: NonNullable<Json>,"name_ar": string,"name_en": string,"price_monthly": number,"price_yearly"?: number,"sort_order"?: number,"trial_days"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"is_default"?: boolean,"limits"?: NonNullable<Json>,"name_ar"?: string,"name_en"?: string,"price_monthly"?: number,"sort_order"?: number,"trial_days"?: number,"updated_at"?: string
+                    "code"?: string,"created_at"?: string,"features"?: NonNullable<Json>,"id"?: string,"is_active"?: boolean,"is_default"?: boolean,"limits"?: NonNullable<Json>,"name_ar"?: string,"name_en"?: string,"price_monthly"?: number,"price_yearly"?: number,"sort_order"?: number,"trial_days"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -535,6 +587,20 @@ isOneToOne: false
                   }
                   Update: {
                     "created_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"platform_settings": {
+                  Row: {
+                    "cancel_after_days": number,"grace_days": number,"id": boolean,"payment_instructions": NonNullable<Json>,"providers": (string)[],"seller": NonNullable<Json>,"updated_at": string,"updated_by": string | null,"vat_rate_bp": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cancel_after_days"?: number,"grace_days"?: number,"id"?: boolean,"payment_instructions"?: NonNullable<Json>,"providers"?: (string)[],"seller"?: NonNullable<Json>,"updated_at"?: string,"updated_by"?: string | null,"vat_rate_bp"?: number
+                  }
+                  Update: {
+                    "cancel_after_days"?: number,"grace_days"?: number,"id"?: boolean,"payment_instructions"?: NonNullable<Json>,"providers"?: (string)[],"seller"?: NonNullable<Json>,"updated_at"?: string,"updated_by"?: string | null,"vat_rate_bp"?: number
                   }
                   Relationships: [
                     
@@ -883,14 +949,14 @@ isOneToOne: false
                   ]
                 },"subscriptions": {
                   Row: {
-                    "cancel_at": string | null,"canceled_at": string | null,"created_at": string,"current_period_end": string | null,"current_period_start": string | null,"id": string,"org_id": string,"plan_id": string,"provider": string | null,"provider_customer_ref": string | null,"provider_subscription_ref": string | null,"status": Database["public"]['Enums']["subscription_status"],"trial_ends_at": string | null,"updated_at": string
+                    "admin_restricted_at": string | null,"admin_restricted_reason": string | null,"billing_interval": Database["public"]['Enums']["billing_interval"],"cancel_at": string | null,"canceled_at": string | null,"comp_note": string | null,"comp_until": string | null,"created_at": string,"current_period_end": string | null,"current_period_start": string | null,"discount_bp": number,"discount_until": string | null,"id": string,"org_id": string,"pending_interval": Database["public"]['Enums']["billing_interval"] | null,"pending_plan_id": string | null,"plan_id": string,"provider": string | null,"provider_customer_ref": string | null,"provider_subscription_ref": string | null,"status": Database["public"]['Enums']["subscription_status"],"trial_ends_at": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancel_at"?: string | null,"canceled_at"?: string | null,"created_at"?: string,"current_period_end"?: string | null,"current_period_start"?: string | null,"id"?: string,"org_id": string,"plan_id": string,"provider"?: string | null,"provider_customer_ref"?: string | null,"provider_subscription_ref"?: string | null,"status": Database["public"]['Enums']["subscription_status"],"trial_ends_at"?: string | null,"updated_at"?: string
+                    "admin_restricted_at"?: string | null,"admin_restricted_reason"?: string | null,"billing_interval"?: Database["public"]['Enums']["billing_interval"],"cancel_at"?: string | null,"canceled_at"?: string | null,"comp_note"?: string | null,"comp_until"?: string | null,"created_at"?: string,"current_period_end"?: string | null,"current_period_start"?: string | null,"discount_bp"?: number,"discount_until"?: string | null,"id"?: string,"org_id": string,"pending_interval"?: Database["public"]['Enums']["billing_interval"] | null,"pending_plan_id"?: string | null,"plan_id": string,"provider"?: string | null,"provider_customer_ref"?: string | null,"provider_subscription_ref"?: string | null,"status": Database["public"]['Enums']["subscription_status"],"trial_ends_at"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "cancel_at"?: string | null,"canceled_at"?: string | null,"created_at"?: string,"current_period_end"?: string | null,"current_period_start"?: string | null,"id"?: string,"org_id"?: string,"plan_id"?: string,"provider"?: string | null,"provider_customer_ref"?: string | null,"provider_subscription_ref"?: string | null,"status"?: Database["public"]['Enums']["subscription_status"],"trial_ends_at"?: string | null,"updated_at"?: string
+                    "admin_restricted_at"?: string | null,"admin_restricted_reason"?: string | null,"billing_interval"?: Database["public"]['Enums']["billing_interval"],"cancel_at"?: string | null,"canceled_at"?: string | null,"comp_note"?: string | null,"comp_until"?: string | null,"created_at"?: string,"current_period_end"?: string | null,"current_period_start"?: string | null,"discount_bp"?: number,"discount_until"?: string | null,"id"?: string,"org_id"?: string,"pending_interval"?: Database["public"]['Enums']["billing_interval"] | null,"pending_plan_id"?: string | null,"plan_id"?: string,"provider"?: string | null,"provider_customer_ref"?: string | null,"provider_subscription_ref"?: string | null,"status"?: Database["public"]['Enums']["subscription_status"],"trial_ends_at"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -898,6 +964,12 @@ isOneToOne: false
       columns: ["org_id"]
 isOneToOne: true
       referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "subscriptions_pending_plan_id_fkey"
+      columns: ["pending_plan_id"]
+isOneToOne: false
+      referencedRelation: "plans"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "subscriptions_plan_id_fkey"
@@ -1011,6 +1083,48 @@ isOneToOne: false
               "movement_id": string,"on_hand": number,"qty_delta": number
             }[]
                            },
+"admin_approve_payment":
+{ Args: { "p_payment_id": string }; Returns: Json
+                           },
+"admin_extend_trial":
+{ Args: { "p_days": number,"p_org_id": string }; Returns: undefined
+                           },
+"admin_org_detail":
+{ Args: { "p_org_id": string }; Returns: Json
+                           },
+"admin_orgs":
+{ Args: { "p_page"?: number,"p_search"?: string,"p_status"?: string }; Returns: Json
+                           },
+"admin_overview":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"admin_payments":
+{ Args: { "p_page"?: number,"p_status"?: string }; Returns: Json
+                           },
+"admin_refund_payment":
+{ Args: { "p_amount": number,"p_note": string,"p_payment_id": string }; Returns: undefined
+                           },
+"admin_reject_payment":
+{ Args: { "p_payment_id": string,"p_reason": string }; Returns: undefined
+                           },
+"admin_restore":
+{ Args: { "p_org_id": string }; Returns: undefined
+                           },
+"admin_restrict":
+{ Args: { "p_org_id": string,"p_reason": string }; Returns: undefined
+                           },
+"admin_save_plan":
+{ Args: { "p_plan": Json }; Returns: string
+                           },
+"admin_save_platform_settings":
+{ Args: { "p_settings": Json }; Returns: undefined
+                           },
+"admin_set_comp":
+{ Args: { "p_note": string,"p_org_id": string,"p_until": string }; Returns: undefined
+                           },
+"admin_set_discount":
+{ Args: { "p_bp": number,"p_org_id": string,"p_until": string }; Returns: undefined
+                           },
 "approve_held_order":
 { Args: { "p_approver_member_id": string,"p_cart_uuid": string,"p_owner_user_id": string,"p_pin": string,"p_store_id": string }; Returns: Json
                            },
@@ -1019,6 +1133,27 @@ isOneToOne: false
                            },
 "attach_cash_movement_photo":
 { Args: { "p_id": string,"p_path": string }; Returns: undefined
+                           },
+"billing_overview":
+{ Args: { "p_org_id": string }; Returns: Json
+                           },
+"billing_provider_event":
+{ Args: { "p_amount": number,"p_event_id": string,"p_payment_id": string,"p_provider": string,"p_provider_ref"?: string,"p_type": string }; Returns: Json
+                           },
+"billing_set_provider_ref":
+{ Args: { "p_payment_id": string,"p_provider_ref": string }; Returns: undefined
+                           },
+"billing_status":
+{ Args: { "p_org_id": string }; Returns: Json
+                           },
+"billing_tick":
+{ Args: { "p_now"?: string }; Returns: Json
+                           },
+"cancel_payment":
+{ Args: { "p_payment_id": string }; Returns: undefined
+                           },
+"cancel_scheduled_change":
+{ Args: { "p_org_id": string }; Returns: undefined
                            },
 "catalog_conflicts":
 { Args: { "p_barcodes": (string)[],"p_org_id": string,"p_skus": (string)[] }; Returns: {
@@ -1072,6 +1207,9 @@ isOneToOne: false
 "invitation_lookup":
 { Args: { "p_token": string,"p_verify": string }; Returns: Json
                            },
+"is_platform_admin":
+{ Args: Record<PropertyKey, never>; Returns: boolean
+                           },
 "loss_prevention_events":
 { Args: { "p_from": string,"p_kind"?: string,"p_member_id"?: string,"p_org_id": string,"p_page"?: number,"p_register_id"?: string,"p_store_id"?: string,"p_to": string }; Returns: Json
                            },
@@ -1113,6 +1251,9 @@ isOneToOne: false
 { Args: { "p_category_id"?: string,"p_limit"?: number,"p_offset"?: number,"p_query"?: string,"p_store_id": string }; Returns: {
               "barcode": string,"category_id": string,"image_path": string,"low_stock_threshold": number,"name_ar": string,"name_en": string,"on_hand": number,"price": number,"price_per_kg": number,"product_id": string,"sell_by": Database["public"]['Enums']["sell_by"],"sku": string,"tax_rate_bp": number,"total_count": number,"track_inventory": boolean,"variant_id": string,"variant_name_ar": string,"variant_name_en": string
             }[]
+                           },
+"quote_plan_change":
+{ Args: { "p_interval": Database["public"]['Enums']["billing_interval"],"p_org_id": string,"p_plan_code": string }; Returns: Json
                            },
 "record_cash_movement":
 { Args: { "p": Json }; Returns: Json
@@ -1203,6 +1344,9 @@ isOneToOne: false
 "save_product":
 { Args: { "p_product": Json,"p_product_id": string,"p_variants": Json }; Returns: string
                            },
+"schedule_downgrade":
+{ Args: { "p_interval": Database["public"]['Enums']["billing_interval"],"p_org_id": string,"p_plan_code": string }; Returns: Json
+                           },
 "search_audit_log":
 { Args: { "p_action"?: string,"p_actor_id"?: string,"p_entity"?: string,"p_from"?: string,"p_org_id": string,"p_page"?: number,"p_to"?: string }; Returns: Json
                            },
@@ -1233,10 +1377,16 @@ isOneToOne: false
               "created_at": string,"deactivated_at": string,"email": string,"has_pin": boolean,"is_primary": boolean,"login": string,"member_id": string,"must_change": boolean,"name": string,"phone": string,"role": Database["public"]['Enums']["org_role"],"status": Database["public"]['Enums']["member_status"],"store_ids": (string)[],"user_id": string
             }[]
                            },
+"start_payment":
+{ Args: { "p_client_uuid": string,"p_interval": Database["public"]['Enums']["billing_interval"],"p_org_id": string,"p_plan_code": string,"p_provider"?: string }; Returns: Json
+                           },
 "store_devices":
 { Args: { "p_store_id": string }; Returns: {
               "failed_count": number,"last_seen_at": string,"member_id": string,"paired_at": string,"pending_count": number,"register_id": string,"register_name": string,"status": Database["public"]['Enums']["member_status"]
             }[]
+                           },
+"submit_payment_receipt":
+{ Args: { "p_method": string,"p_payment_id": string,"p_receipt_path": string,"p_reference": string,"p_sha256": string }; Returns: Json
                            },
 "transfer_ownership":
 { Args: { "p_confirm_name": string,"p_member_id": string,"p_org_id": string,"p_pin": string }; Returns: Json
@@ -1257,7 +1407,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "member_status": "active"|"disabled","movement_type": "opening"|"purchase"|"sale"|"return"|"adjustment"|"waste"|"transfer_in"|"transfer_out","order_status": "open"|"completed"|"voided","org_role": "owner"|"manager"|"cashier","payment_kind": "sale"|"refund","payment_method": "cash"|"card"|"instapay"|"wallet"|"other"|"exchange","payment_status": "completed"|"voided","permission_level": "allow"|"approve"|"deny","return_status": "completed"|"voided","sell_by": "unit"|"weight","shift_status": "open"|"closed","subscription_status": "trialing"|"active"|"past_due"|"canceled"
+            "billing_interval": "month"|"year","member_status": "active"|"disabled","movement_type": "opening"|"purchase"|"sale"|"return"|"adjustment"|"waste"|"transfer_in"|"transfer_out","order_status": "open"|"completed"|"voided","org_role": "owner"|"manager"|"cashier","payment_kind": "sale"|"refund","payment_method": "cash"|"card"|"instapay"|"wallet"|"other"|"exchange","payment_status": "completed"|"voided","permission_level": "allow"|"approve"|"deny","return_status": "completed"|"voided","sell_by": "unit"|"weight","shift_status": "open"|"closed","subscription_status": "trialing"|"active"|"past_due"|"restricted"|"canceled"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -1373,7 +1523,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "member_status": ["active", "disabled"],"movement_type": ["opening", "purchase", "sale", "return", "adjustment", "waste", "transfer_in", "transfer_out"],"order_status": ["open", "completed", "voided"],"org_role": ["owner", "manager", "cashier"],"payment_kind": ["sale", "refund"],"payment_method": ["cash", "card", "instapay", "wallet", "other", "exchange"],"payment_status": ["completed", "voided"],"permission_level": ["allow", "approve", "deny"],"return_status": ["completed", "voided"],"sell_by": ["unit", "weight"],"shift_status": ["open", "closed"],"subscription_status": ["trialing", "active", "past_due", "canceled"]
+            "billing_interval": ["month", "year"],"member_status": ["active", "disabled"],"movement_type": ["opening", "purchase", "sale", "return", "adjustment", "waste", "transfer_in", "transfer_out"],"order_status": ["open", "completed", "voided"],"org_role": ["owner", "manager", "cashier"],"payment_kind": ["sale", "refund"],"payment_method": ["cash", "card", "instapay", "wallet", "other", "exchange"],"payment_status": ["completed", "voided"],"permission_level": ["allow", "approve", "deny"],"return_status": ["completed", "voided"],"sell_by": ["unit", "weight"],"shift_status": ["open", "closed"],"subscription_status": ["trialing", "active", "past_due", "restricted", "canceled"]
           }
         }
 } as const

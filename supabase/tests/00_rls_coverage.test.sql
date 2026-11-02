@@ -48,7 +48,7 @@ select is_empty(
   $$ select c.relname::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
      where n.nspname = 'public' and c.relkind = 'r'
        and c.relname not in (select tests.tenant_tables())
-       and c.relname not in ('profiles', 'platform_admins', 'plans') $$,
+       and c.relname not in ('profiles', 'platform_admins', 'plans', 'platform_settings') $$,
   'every org-scoped table is covered by tenant isolation tests'
 );
 

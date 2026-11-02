@@ -94,6 +94,7 @@
     "trialing": "Trial",
     "active": "Active",
     "past_due": "Past due",
+    "restricted": "Restricted",
     "canceled": "Canceled"
   },
   "nav": {
