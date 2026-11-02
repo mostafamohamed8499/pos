@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { isValidScaleFormat, type ScaleFormat } from "@/lib/scale-barcode";
-import { savePosSettings, setMyPin } from "../actions";
+import { savePosSettings, setDayCutoff, setMyPin } from "../actions";
 import { createMemberKey } from "../offline/keys";
 
 export function PosSettingsForm({
@@ -19,6 +19,7 @@ export function PosSettingsForm({
   maxDiscountBp,
   storeName,
   scaleFormat,
+  dayCutoffHour,
   hasPin,
   hasOfflineKey,
 }: {
@@ -27,6 +28,8 @@ export function PosSettingsForm({
   maxDiscountBp: number;
   storeName: string | null;
   scaleFormat: ScaleFormat;
+  /** Hour (0–6) the active branch's business day starts at. */
+  dayCutoffHour: number | null;
   hasPin: boolean;
   /** A PIN set before Phase 4 has no offline key: entering it again makes one. */
   hasOfflineKey: boolean;
@@ -40,6 +43,7 @@ export function PosSettingsForm({
   const [prefixes, setPrefixes] = useState(scaleFormat.prefixes.join(", "));
   const [pluLength, setPluLength] = useState(String(scaleFormat.plu_length));
   const [value, setValue] = useState<ScaleFormat["value"]>(scaleFormat.value);
+  const [cutoff, setCutoff] = useState(String(dayCutoffHour ?? 4));
   const [pin, setPin] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -170,6 +174,46 @@ export function PosSettingsForm({
           </form>
         </CardContent>
       </Card>
+      )}
+
+      {canEdit && dayCutoffHour !== null && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("dayTitle", { store: storeName ?? "—" })}</CardTitle>
+            <CardDescription>{t("dayDescription")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form
+              className="flex flex-wrap items-end gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                run(() => setDayCutoff({ hour: Number(cutoff) }));
+              }}
+            >
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="day-cutoff">{t("dayCutoff")}</Label>
+                <Select value={cutoff} onValueChange={setCutoff}>
+                  <SelectTrigger id="day-cutoff" className="w-40">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {["0", "1", "2", "3", "4", "5", "6"].map((h) => (
+                      <SelectItem key={h} value={h}>
+                        <span dir="ltr">{`${h.padStart(2, "0")}:00`}</span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button type="submit" disabled={pending || cutoff === String(dayCutoffHour)}>
+                {tCommon("save")}
+              </Button>
+              <p className="w-full text-sm text-muted-foreground">
+                {cutoff === "0" ? t("dayCalendar") : t("dayExample", { hour: `${cutoff.padStart(2, "0")}:00` })}
+              </p>
+            </form>
+          </CardContent>
+        </Card>
       )}
 
       <Card>

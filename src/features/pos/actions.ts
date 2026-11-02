@@ -99,6 +99,20 @@ export async function savePosSettings(input: z.input<typeof settingsSchema>): Pr
   return ok();
 }
 
+/** Owner/manager: the hour (0–6, Cairo time) the active branch's business day starts at. Reports follow it. */
+export async function setDayCutoff(input: { hour: number }): Promise<ActionResult> {
+  const ctx = await requireEditor();
+  const hour = z.number().int().min(0).max(6).safeParse(input?.hour);
+  if (!hour.success) return { ok: false, error: "validation" };
+  if (!ctx.store) return { ok: false, error: "forbidden" };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_store_day_cutoff", { p_store_id: ctx.store.id, p_hour: hour.data });
+  if (error) return fail(error);
+  revalidatePath("/settings/pos");
+  revalidatePath("/reports", "layout");
+  return ok();
+}
+
 /** "12.5" → 1250 basis points (0–100%, up to 2 decimals). */
 function percentToBp(input: string): number | null {
   const s = normalizeNumberInput(input);

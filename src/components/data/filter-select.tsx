@@ -11,11 +11,14 @@ export function FilterSelect({
   label,
   options,
   defaultValue = null,
+  clears = [],
 }: {
   param: string;
   label: string;
   options: Array<{ value: string | null; label: string }>;
   defaultValue?: string | null;
+  /** Params that no longer apply once this one changes (e.g. a register of another branch). */
+  clears?: string[];
 }) {
   const { searchParams, setParams } = useUrlParams();
   const current = searchParams.get(param) ?? defaultValue ?? ALL;
@@ -23,7 +26,7 @@ export function FilterSelect({
   return (
     <Select
       value={current}
-      onValueChange={(value) => setParams({ [param]: value === ALL || value === defaultValue ? null : value })}
+      onValueChange={(value) => setParams({ ...Object.fromEntries(clears.map((c) => [c, null])), [param]: value === ALL || value === defaultValue ? null : value })}
     >
       <SelectTrigger aria-label={label} className="min-w-36">
         <SelectValue />

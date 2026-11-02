@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export type RegisterHealth = {
   registerId: string;
+  storeId: string;
   storeName: string;
   registerName: string;
   lastSeenAt: string | null;
@@ -29,6 +30,7 @@ export async function registerHealth(ctx: AppContext): Promise<RegisterHealth[]>
   if (error) throw error;
   return data.map((r) => ({
     registerId: r.register_id,
+    storeId: r.store_id,
     storeName: r.store_name,
     registerName: r.register_name,
     lastSeenAt: r.last_seen_at,

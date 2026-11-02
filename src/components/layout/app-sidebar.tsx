@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
+  BarChart3Icon,
   BoxesIcon,
   FolderTreeIcon,
   HomeIcon,
@@ -68,6 +69,7 @@ export function AppSidebar({
       items: [
         { href: "/", label: t("home"), icon: HomeIcon },
         { href: "/sell", label: t("sell"), icon: ShoppingCartIcon },
+        { href: "/reports", label: t("reports"), icon: BarChart3Icon, editorOnly: true },
       ],
     },
     {
