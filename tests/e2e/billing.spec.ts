@@ -66,7 +66,7 @@ test("owner pays Pro by transfer, the admin approves, the invoice is numbered", 
   await owner.getByRole("link", { name: /^INV-\d{4}-\d{6}$/ }).first().click();
   await expect(owner.getByTestId("invoice-number")).toHaveText(/^INV-\d{4}-\d{6}$/);
   await expect(owner.getByTestId("invoice-total")).toContainText("684.00");
-  await expect(owner.getByText("Tax invoice")).toBeVisible();
+  await expect(owner.getByRole("heading", { name: "Tax invoice" })).toBeVisible();
   await expectEmail(OWNER.email, "Your payment was approved");
   expect(sql(`select count(*) from public.audit_log where action = 'platform.payment_approve' and org_id = '${ORG}'`)).not.toBe("0");
 });
