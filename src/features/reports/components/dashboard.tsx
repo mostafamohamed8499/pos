@@ -20,6 +20,8 @@ import { HourlyChart } from "./hourly-chart";
 type Sums = { orders: number; total: number; tax_total: number; discount_total: number; cost: number; cost_missing_lines: number;
   returns: number; refund_total: number; refund_tax: number; returned_cost: number };
 type Dashboard = {
+  /** Local "HH:MM" the comparison runs to (same moment of each business day). */
+  compared_at: string;
   stores: Array<{ id: string; name: string; today: string; cutoff: number }>;
   kpis: Record<"today" | "yesterday" | "last_week" | "yesterday_full", Sums>;
   hourly: Array<{ hour: number; today: number; yesterday: number; today_orders: number }>;
@@ -92,7 +94,7 @@ export async function DashboardView({ ctx, store }: { ctx: AppContext; store: st
         {kpi(t("kpi.returns"), (s) => s.refund_total, "egp", true)}
       </div>
       <p className="-mt-2 text-xs text-muted-foreground">
-        {t("sameTime", { full: egp(k.yesterday_full.total) })}
+        {t("sameTime", { time: data.compared_at, full: egp(k.yesterday_full.total) })}
         {k.today.cost_missing_lines > 0 && ` ${t("missingCost", { count: formatNumber(k.today.cost_missing_lines, locale) })}`}
       </p>
 
