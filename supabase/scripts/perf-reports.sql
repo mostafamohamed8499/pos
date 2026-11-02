@@ -2,7 +2,7 @@
 -- customers and 1,000,000 orders over 400 days (~2.5M lines, a payment each, 2% returned), rollups rebuilt from
 -- the raw rows, committed and vacuumed like a live database, then every report timed as the owner (each must answer
 -- in under 2 s). The scratch org is deleted at the end (and at the start, after an interrupted run).
--- Takes 10–20 minutes. Run:
+-- Seeding takes a few minutes; every step prints its duration. Run (add -v only=dashboard for one report):
 --   docker exec -i supabase_db_pos psql -U postgres -v ON_ERROR_STOP=1 < supabase/scripts/perf-reports.sql
 \timing off
 -- Removes the scratch org (also left over from an interrupted run). Sales rows can't be deleted normally,
@@ -82,9 +82,12 @@ from public.stores s cross join public.product_variants v
 where s.org_id = 'f1000000-0000-4000-8000-000000000001' and v.org_id = s.org_id and (hashtext(v.id::text || s.id::text) % 10) <> 0;
 
 -- ---------------------------------------------------------------------------
--- 1,000,000 orders (triggers off: the rollups are rebuilt afterwards, which also exercises the rebuild)
+-- 1,000,000 orders, set-based. Every step reads only analyzed temp tables (never the rows it just loaded), and
+-- triggers are off (session_replication_role = replica, reset at commit): no rollup or FK trigger per row.
 -- ---------------------------------------------------------------------------
-create temp table po on commit drop as
+\echo '-- seed: orders'
+\timing on
+create temp table po as
 select g, gen_random_uuid() as id, 1 + (g % 6) as reg, 1 + (g % 6) + 6 * ((g / 6) % 2) as cashier,
        -- 400 days back from now; 09:00–02:00 local, busier in the evening.
        date_trunc('day', now() at time zone 'Africa/Cairo') - make_interval(days => (g % 400)::integer)
@@ -92,61 +95,84 @@ select g, gen_random_uuid() as id, 1 + (g % 6) as reg, 1 + (g % 6) + 6 * ((g / 6
                          secs => ((g * 17) % 60)::double precision) as local_at,
        case when g % 3 = 0 then 1 + (g * 13) % 5000 end as customer,
        (1 + (g * 2654435761) % 4)::integer as lines
-from generate_series(1::bigint, 1000000) g;
-delete from po where local_at > (now() at time zone 'Africa/Cairo');
+from generate_series(1::bigint, 1000000) g
+where date_trunc('day', now() at time zone 'Africa/Cairo') - make_interval(days => (g % 400)::integer)
+        + make_interval(hours => (9 + (g * 7919) % 17)::integer, mins => ((g * 31) % 60)::integer,
+                        secs => ((g * 17) % 60)::double precision) <= now() at time zone 'Africa/Cairo';
+analyze po;
 
-create temp table pi on commit drop as
-select po.id as order_id, po.reg, l, v.id as variant_id, v.sell_by, v.cost, p.tax_rate_bp,
-       case when v.sell_by = 'weight' then v.price_per_kg else v.price end as unit_price,
-       case when v.sell_by = 'weight' then 100 + ((po.g * 37 + l * 101) % 900) else 1 + ((po.g + l) % 3) end as qty
-from po
-cross join generate_series(1, 4) l
-join public.product_variants v on v.id = ('f7000000-0000-4000-8000-' || lpad((1 + ((po.g * 7 + l * 1301) % 2000))::text, 12, '0'))::uuid
-join public.products p on p.id = v.product_id
-where l <= po.lines;
-alter table pi add column line_total bigint, add column tax bigint;
-update pi set line_total = case when sell_by = 'weight' then (qty * unit_price * 2 + 1000) / 2000 else qty * unit_price end;
-update pi set tax = case when tax_rate_bp > 0 then (line_total * tax_rate_bp * 2 + 10000 + tax_rate_bp) / (2 * (10000 + tax_rate_bp)) else 0 end;
+\echo '-- seed: lines (totals and tax computed in the same statement)'
+create temp table pv as
+select row_number() over (order by v.sku collate "C") - 1 as n, v.id, v.sell_by, v.cost, p.tax_rate_bp,
+       case when v.sell_by = 'weight' then v.price_per_kg else v.price end as unit_price
+from public.product_variants v join public.products p on p.id = v.product_id
+where v.org_id = 'f1000000-0000-4000-8000-000000000001';
+create unique index on pv (n);
+analyze pv;
+create temp table pi as
+select gen_random_uuid() as id, x.order_id, x.g, x.reg, x.cashier, x.local_at, x.l, x.variant_id, x.sell_by, x.cost,
+       x.tax_rate_bp, x.unit_price, x.qty, t.line_total,
+       case when x.tax_rate_bp > 0
+            then (t.line_total * x.tax_rate_bp * 2 + 10000 + x.tax_rate_bp) / (2 * (10000 + x.tax_rate_bp)) else 0 end as tax
+from (
+  select po.id as order_id, po.g, po.reg, po.cashier, po.local_at, l, pv.id as variant_id, pv.sell_by, pv.cost,
+         pv.tax_rate_bp, pv.unit_price,
+         case when pv.sell_by = 'weight' then 100 + ((po.g * 37 + l * 101) % 900) else 1 + ((po.g + l) % 3) end as qty
+  from po
+  cross join generate_series(1, 4) l
+  join pv on pv.n = (po.g * 7 + l * 1301) % 2000
+  where l <= po.lines
+) x
+cross join lateral (
+  select case when x.sell_by = 'weight' then (x.qty * x.unit_price * 2 + 1000) / 2000 else x.qty * x.unit_price end as line_total
+) t;
+analyze pi;
+create temp table pt as select order_id, sum(line_total) as total, sum(tax) as tax from pi group by 1;
+analyze pt;
 
+\echo '-- seed: insert (triggers off)'
 set local session_replication_role = replica;
 insert into public.orders (id, org_id, store_id, register_id, client_uuid, receipt_number, receipt_seq, status, subtotal,
                            tax_total, total, paid_total, created_by, client_created_at, completed_at, created_at, customer_id)
 select po.id, 'f1000000-0000-4000-8000-000000000001',
        ('f3000000-0000-4000-8000-' || lpad((1 + (po.reg - 1) / 2)::text, 12, '0'))::uuid,
        ('f4000000-0000-4000-8000-' || lpad(po.reg::text, 12, '0'))::uuid, gen_random_uuid(), 'PRF-' || po.g, po.g, 'completed',
-       t.total, t.tax, t.total, t.total, ('f0000000-0000-4000-8000-' || lpad(po.cashier::text, 12, '0'))::uuid,
+       pt.total, pt.tax, pt.total, pt.total, ('f0000000-0000-4000-8000-' || lpad(po.cashier::text, 12, '0'))::uuid,
        po.local_at at time zone 'Africa/Cairo', po.local_at at time zone 'Africa/Cairo', po.local_at at time zone 'Africa/Cairo',
        case when po.customer is not null then ('f8000000-0000-4000-8000-' || lpad(po.customer::text, 12, '0'))::uuid end
-from po join (select order_id, sum(line_total) as total, sum(tax) as tax from pi group by 1) t on t.order_id = po.id;
-insert into public.order_items (org_id, store_id, order_id, variant_id, name_ar, sell_by, quantity, unit_price, unit_cost,
+from po join pt on pt.order_id = po.id;
+insert into public.order_items (id, org_id, store_id, order_id, variant_id, name_ar, sell_by, quantity, unit_price, unit_cost,
                                 tax_rate_bp, tax_amount, line_total, sort_order)
-select 'f1000000-0000-4000-8000-000000000001', ('f3000000-0000-4000-8000-' || lpad((1 + (pi.reg - 1) / 2)::text, 12, '0'))::uuid,
+select pi.id, 'f1000000-0000-4000-8000-000000000001', ('f3000000-0000-4000-8000-' || lpad((1 + (pi.reg - 1) / 2)::text, 12, '0'))::uuid,
        pi.order_id, pi.variant_id, 'x', pi.sell_by, pi.qty, pi.unit_price, pi.cost, pi.tax_rate_bp, pi.tax, pi.line_total, pi.l
 from pi;
 insert into public.payments (org_id, store_id, kind, order_id, method, amount, created_by, created_at)
-select o.org_id, o.store_id, 'sale', o.id,
-       (array['cash', 'cash', 'cash', 'card', 'instapay', 'wallet'])[1 + (o.receipt_seq % 6)]::public.payment_method,
-       o.total, o.created_by, o.created_at
-from public.orders o where o.org_id = 'f1000000-0000-4000-8000-000000000001' and o.total > 0;
--- 2% returned: the first line, in full, the next day, restocked (or damaged for every 5th).
-create temp table pr on commit drop as
-select gen_random_uuid() as id, o.id as order_id, o.store_id, o.register_id, o.created_by, o.created_at + interval '1 day' as at,
-       i.id as item_id, i.variant_id, i.quantity, i.line_total, i.tax_amount, o.receipt_seq
-from public.orders o
-join public.order_items i on i.order_id = o.id and i.sort_order = 1
-where o.org_id = 'f1000000-0000-4000-8000-000000000001' and o.receipt_seq % 50 = 0 and o.created_at < now() - interval '1 day';
+select 'f1000000-0000-4000-8000-000000000001', ('f3000000-0000-4000-8000-' || lpad((1 + (po.reg - 1) / 2)::text, 12, '0'))::uuid,
+       'sale', po.id, (array['cash', 'cash', 'cash', 'card', 'instapay', 'wallet'])[1 + (po.g % 6)]::public.payment_method,
+       pt.total, ('f0000000-0000-4000-8000-' || lpad(po.cashier::text, 12, '0'))::uuid, po.local_at at time zone 'Africa/Cairo'
+from po join pt on pt.order_id = po.id
+where pt.total > 0;
+-- 2% returned: the first line, in full, the next day, restocked (or damaged for every 5th). From the temp tables.
+create temp table pr as
+select gen_random_uuid() as return_id, pi.*, (pi.local_at at time zone 'Africa/Cairo') + interval '1 day' as at
+from pi
+where pi.l = 1 and pi.g % 50 = 0 and (pi.local_at at time zone 'Africa/Cairo') < now() - interval '1 day';
 insert into public.returns (id, org_id, store_id, register_id, order_id, client_uuid, subtotal, tax_total, total, created_by,
                             client_created_at, created_at)
-select id, 'f1000000-0000-4000-8000-000000000001', store_id, register_id, order_id, gen_random_uuid(),
-       line_total - tax_amount, tax_amount, line_total, created_by, at, at
+select return_id, 'f1000000-0000-4000-8000-000000000001', ('f3000000-0000-4000-8000-' || lpad((1 + (reg - 1) / 2)::text, 12, '0'))::uuid,
+       ('f4000000-0000-4000-8000-' || lpad(reg::text, 12, '0'))::uuid, order_id, gen_random_uuid(),
+       line_total - tax, tax, line_total, ('f0000000-0000-4000-8000-' || lpad(cashier::text, 12, '0'))::uuid, at, at
 from pr;
 insert into public.return_items (org_id, store_id, return_id, order_item_id, variant_id, quantity, amount, tax_amount,
                                  disposition, unit_cost)
-select 'f1000000-0000-4000-8000-000000000001', pr.store_id, pr.id, pr.item_id, pr.variant_id, pr.quantity, pr.line_total,
-       pr.tax_amount, case when pr.receipt_seq % 250 = 0 then 'damaged' else 'restock' end, i.unit_cost
-from pr join public.order_items i on i.id = pr.item_id;
+select 'f1000000-0000-4000-8000-000000000001', ('f3000000-0000-4000-8000-' || lpad((1 + (reg - 1) / 2)::text, 12, '0'))::uuid,
+       pr.return_id, pr.id, pr.variant_id, pr.qty, pr.line_total, pr.tax,
+       case when pr.g % 250 = 0 then 'damaged' else 'restock' end, pr.cost
+from pr;
 insert into public.payments (org_id, store_id, kind, return_id, method, amount, created_by, created_at)
-select 'f1000000-0000-4000-8000-000000000001', store_id, 'refund', id, 'cash', line_total, created_by, at from pr where line_total > 0;
+select 'f1000000-0000-4000-8000-000000000001', ('f3000000-0000-4000-8000-' || lpad((1 + (reg - 1) / 2)::text, 12, '0'))::uuid,
+       'refund', return_id, 'cash', line_total, ('f0000000-0000-4000-8000-' || lpad(cashier::text, 12, '0'))::uuid, at
+from pr where line_total > 0;
 insert into public.shifts (org_id, store_id, register_id, opened_by, opened_at, status, closed_by, closed_at, opening_cash,
                            expected_cash, counted_cash, z_seq, z_number)
 select 'f1000000-0000-4000-8000-000000000001', r.store_id, r.id, 'f0000000-0000-4000-8000-000000000001',
@@ -154,14 +180,14 @@ select 'f1000000-0000-4000-8000-000000000001', r.store_id, r.id, 'f0000000-0000-
        now() - make_interval(days => d), 50000, 500000 + d, 500000 + d - (d % 7) * 100, 401 - d, r.code || '-Z' || (401 - d)
 from public.registers r cross join generate_series(1, 400) d
 where r.org_id = 'f1000000-0000-4000-8000-000000000001';
-set local session_replication_role = origin;
-analyze public.orders; analyze public.order_items;
-
-select (select count(*) from public.orders where org_id = 'f1000000-0000-4000-8000-000000000001') as orders,
-       (select count(*) from public.order_items where org_id = 'f1000000-0000-4000-8000-000000000001') as lines,
-       (select count(*) from public.returns where org_id = 'f1000000-0000-4000-8000-000000000001') as returns;
+\timing off
+select (select count(*) from po) as orders, (select count(*) from pi) as lines, (select count(*) from pr) as returns;
+commit;
+\echo '-- seed: committed (triggers back on)'
 
 \timing on
+\echo '-- analyze the seeded tables'
+analyze public.orders, public.order_items, public.payments, public.returns, public.return_items;
 \echo '-- rebuild the rollups from the raw rows'
 select private.rebuild_report_rollups('f1000000-0000-4000-8000-000000000001');
 \timing off
@@ -175,9 +201,8 @@ select (select sum(total) from public.orders where org_id = 'f1000000-0000-4000-
        (select sum(line_total) from public.order_items where org_id = 'f1000000-0000-4000-8000-000000000001')
        = (select sum(revenue) from private.rpt_items_daily where org_id = 'f1000000-0000-4000-8000-000000000001') as lines_match;
 
-commit;
-
 -- A live database is vacuumed and analyzed by autovacuum; do it now.
+\echo '-- vacuum analyze'
 vacuum analyze public.orders, public.order_items, public.payments, public.returns, public.return_items,
   public.inventory_levels, public.inventory_movements, public.shifts, private.rpt_sales_hourly, private.rpt_items_daily,
   private.rpt_payments_daily, private.rpt_customers_daily;
@@ -185,7 +210,13 @@ vacuum analyze public.orders, public.order_items, public.payments, public.return
 -- ---------------------------------------------------------------------------
 -- Timings, as the owner
 -- ---------------------------------------------------------------------------
+-- -v only=<prefix> times only the reports whose name starts with it (e.g. only=dashboard); default: all.
+\if :{?only}
+\else
+\set only all
+\endif
 begin;
+select set_config('perf.only', :'only', false);
 create temp table timings (report text, ms numeric) on commit drop;
 grant insert, select on timings to authenticated;
 select set_config('request.jwt.claims', '{"sub":"f0000000-0000-4000-8000-000000000000","role":"authenticated"}', true);
@@ -226,6 +257,7 @@ begin
       ('completeness', format('select public.report_completeness(%L, null, %L, %L)', v_org, v_year, v_to))
     ) c (report, sql)
   loop
+    continue when current_setting('perf.only') <> 'all' and v_case.report not like current_setting('perf.only') || '%';
     v_t := clock_timestamp();
     execute v_case.sql;
     insert into timings values (v_case.report, round(extract(epoch from clock_timestamp() - v_t) * 1000, 1));

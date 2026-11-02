@@ -1555,7 +1555,7 @@
       "profit": "Gross profit",
       "returns": "Refunds"
     },
-    "sameTime": "Compared with yesterday and the same day last week up to this hour. Yesterday's full day: {full}.",
+    "sameTime": "Compared with yesterday and the same day last week up to {time} of their business day. Yesterday's full day: {full}.",
     "missingCost": "{count} lines today have no cost (counted as profit).",
     "hourlyTitle": "Sales by hour",
     "today": "Today",
