@@ -1716,7 +1716,10 @@
       "file_too_large": "The file is larger than 5 MB.",
       "file_type": "Use a photo (JPG, PNG, WebP) or a PDF.",
       "forbidden": "Only the owner can manage billing.",
-      "unexpectedError": "Something went wrong. Please try again."
+      "unexpectedError": "Something went wrong. Please try again.",
+      "already_prepaid": "The next period is already paid. You can pay again once it starts.",
+      "not_a_downgrade": "Only a cheaper plan can be scheduled for the end of the period; pay for a bigger plan now instead.",
+      "gateway_in_progress": "The gateway may still complete this payment. Try again later."
     }
   },
   "posBilling": {
@@ -1854,7 +1857,8 @@
       "no_subscription": "This organization has no subscription.",
       "validation": "Check the fields.",
       "forbidden": "Not allowed.",
-      "unexpectedError": "Something went wrong. Please try again."
+      "unexpectedError": "Something went wrong. Please try again.",
+      "quote_stale": "This payment no longer matches the subscription (it changed since the quote). Reject it so the owner can pay again."
     }
   }
 }

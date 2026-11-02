@@ -1386,7 +1386,7 @@ isOneToOne: false
             }[]
                            },
 "submit_payment_receipt":
-{ Args: { "p_method": string,"p_payment_id": string,"p_receipt_path": string,"p_reference": string,"p_sha256": string }; Returns: Json
+{ Args: { "p_method": string,"p_payment_id": string,"p_receipt_path": string,"p_reference": string,"p_sha256": string,"p_user_id": string }; Returns: Json
                            },
 "transfer_ownership":
 { Args: { "p_confirm_name": string,"p_member_id": string,"p_org_id": string,"p_pin": string }; Returns: Json

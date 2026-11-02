@@ -188,3 +188,12 @@ export async function requireSuperAdmin() {
   if (!admin.aal2) redirect("/admin/mfa");
   return admin;
 }
+
+/** For Server Actions: the super admin with an MFA session, or null (no redirect). */
+export async function superAdminOrNull(): Promise<{ id: string } | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  if (!data?.claims || data.claims.aal !== "aal2") return null;
+  const { data: isAdmin } = await supabase.rpc("is_platform_admin");
+  return isAdmin ? { id: data.claims.sub } : null;
+}

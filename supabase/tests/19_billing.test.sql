@@ -93,23 +93,30 @@ select throws_ok($$ select public.start_payment('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaa
 select tests.logout();
 
 select id as pay_a from public.billing_payments where client_uuid = 'c0000000-0000-4000-8000-00000000a001' \gset
+-- submit_payment_receipt is the server's (service role): it trusts the hash the server computed.
 select tests.login_as(:owner_a);
-select throws_ok(format($$ select public.submit_payment_receipt(%L, 'instapay', 'TX-777-001',
-    'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/%s/r.webp', repeat('a', 64)) $$, :'pay_a', :'pay_a'),
-  'P0001', 'Receipt missing', 'a receipt must be uploaded first');
+select throws_ok(format($$ select public.submit_payment_receipt('11111111-1111-1111-1111-111111111111', %L,
+    'instapay', 'TX-777-001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/%s/r.webp', repeat('f', 64)) $$, :'pay_a', :'pay_a'),
+  '42501', null, 'an owner cannot call submit_payment_receipt with a made-up hash');
 select tests.logout();
+select throws_ok(format($$ select public.submit_payment_receipt('11111111-1111-1111-1111-111111111111', %L,
+    'instapay', 'TX-777-001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/%s/r.webp', repeat('a', 64)) $$, :'pay_a', :'pay_a'),
+  'P0001', 'Receipt missing', 'a receipt must be uploaded first');
+select throws_ok(format($$ select public.submit_payment_receipt('44444444-4444-4444-4444-444444444444', %L,
+    'instapay', 'TX-777-001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/%s/r.webp', repeat('a', 64)) $$, :'pay_a', :'pay_a'),
+  '42501', null, 'only an owner of the org may submit the receipt');
 
 insert into storage.objects (bucket_id, name) values
   ('billing-receipts', format('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/%s/r.webp', :'pay_a'));
 
-select tests.login_as(:owner_a);
-select throws_ok(format($$ select public.submit_payment_receipt(%L, 'instapay', 'fixture a 0001',
+select throws_ok(format($$ select public.submit_payment_receipt('11111111-1111-1111-1111-111111111111', %L, 'instapay', 'fixture a 0001',
     'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/%s/r.webp', repeat('a', 64)) $$, :'pay_a', :'pay_a'),
   'P0001', 'Reference used', 'a reference already approved (other spacing / case) is refused');
-select lives_ok(format($$ select public.submit_payment_receipt(%L, 'instapay', 'TX-777-001',
+select lives_ok(format($$ select public.submit_payment_receipt('11111111-1111-1111-1111-111111111111', %L, 'instapay', 'TX-777-001',
     'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/%s/r.webp', repeat('a', 64)) $$, :'pay_a', :'pay_a'),
   'owner submits the receipt');
 select is((select status from public.billing_payments where id = :'pay_a'), 'pending', 'payment pending approval');
+select tests.login_as(:owner_a);
 
 -- Forged writes: no policy lets an owner change a payment, invoice or subscription.
 select is(tests.update_count('billing_payments', :org_a), 0::bigint, 'owner cannot update payments');
@@ -187,16 +194,16 @@ select tests.logout();
 select id as pay_b from public.billing_payments where client_uuid = 'c0000000-0000-4000-8000-00000000b001' \gset
 insert into storage.objects (bucket_id, name) values
   ('billing-receipts', format('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb/%s/r.webp', :'pay_b'));
-select tests.login_as(:owner_b);
-select throws_ok(format($$ select public.submit_payment_receipt(%L, 'instapay', 'tx 777 001',
+select throws_ok(format($$ select public.submit_payment_receipt('22222222-2222-2222-2222-222222222222', %L, 'instapay', 'tx 777 001',
     'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb/%s/r.webp', repeat('b', 64)) $$, :'pay_b', :'pay_b'),
   'P0001', 'Reference used', 'another org cannot reuse a reference');
-select throws_ok(format($$ select public.submit_payment_receipt(%L, 'instapay', 'TX-888-002',
+select throws_ok(format($$ select public.submit_payment_receipt('22222222-2222-2222-2222-222222222222', %L, 'instapay', 'TX-888-002',
     'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb/%s/r.webp', repeat('a', 64)) $$, :'pay_b', :'pay_b'),
   'P0001', 'Receipt used', 'another org cannot reuse the same receipt file');
-select throws_ok(format($$ select public.submit_payment_receipt(%L, 'instapay', 'TX-888-002',
+select throws_ok(format($$ select public.submit_payment_receipt('22222222-2222-2222-2222-222222222222', %L, 'instapay', 'TX-888-002',
     'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/%s/r.webp', repeat('b', 64)) $$, :'pay_b', :'pay_a'),
   'P0001', 'Receipt missing', 'a receipt path outside the payment''s folder is refused');
+select tests.login_as(:owner_b);
 select lives_ok(format($$ select public.cancel_payment(%L) $$, :'pay_b'), 'owner cancels the open payment');
 select tests.logout();
 
@@ -210,6 +217,10 @@ select lives_ok($$ select public.start_payment('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbb
 select tests.logout();
 select id as pay_m, total as pay_m_total from public.billing_payments
 where client_uuid = 'c0000000-0000-4000-8000-00000000b002' \gset
+select tests.login_as(:owner_b);
+select throws_ok(format($$ select public.cancel_payment(%L) $$, :'pay_m'), 'P0001', 'Gateway payment in progress',
+  'a gateway payment can''t be canceled while the charge may still go through');
+select tests.logout();
 
 select is(public.billing_provider_event('mock', 'evt-1', :'pay_m', 'paid', :pay_m_total - 1) ->> 'reason',
   'amount_mismatch', 'a webhook with the wrong amount is refused');
@@ -350,6 +361,56 @@ select lives_ok($$ select public.admin_save_plan('{"code": "starter", "name_ar":
 select tests.logout();
 select is((select price_monthly from public.plans where code = 'starter'), 35000::bigint, 'plan saved');
 select ok(exists (select 1 from public.audit_log where action = 'platform.plan_save'), 'plan edit audited');
+
+-- ---------------------------------------------------------------------------
+-- Review fixes: prepay stacking, "downgrade" to a dearer plan, stale admin approval, 100% discount,
+-- loss-prevention authorization before the plan flag
+-- ---------------------------------------------------------------------------
+update public.subscriptions set plan_id = (select id from public.plans where code = 'pro'), status = 'active',
+  billing_interval = 'month', current_period_start = now() + interval '5 days',
+  current_period_end = now() + interval '5 days' + interval '1 month', comp_until = null, discount_bp = 0,
+  admin_restricted_at = null, pending_plan_id = null, pending_interval = null
+where org_id = :org_b;
+select throws_ok($$ select private.billing_quote('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    (select id from public.plans where code = 'pro'), 'month') $$,
+  'P0001', 'Already paid ahead', 'a second period can''t be prepaid (upgrades stay priced right)');
+
+update public.subscriptions set current_period_start = now() - interval '10 days',
+  current_period_end = now() + interval '20 days' where org_id = :org_b;
+select tests.login_as(:owner_b);
+select throws_ok($$ select public.schedule_downgrade('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'business', 'month') $$,
+  'P0001', 'Not a downgrade', 'a dearer plan can''t be scheduled for free');
+select throws_ok($$ select public.schedule_downgrade('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'pro', 'year') $$,
+  'P0001', 'Not a downgrade', 'month → year can''t be scheduled for free');
+select lives_ok($$ select public.start_payment('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'business', 'month',
+  'c0000000-0000-4000-8000-00000000b009') $$, 'org B quotes an upgrade');
+select tests.logout();
+select id as pay_s from public.billing_payments where client_uuid = 'c0000000-0000-4000-8000-00000000b009' \gset
+update public.billing_payments set status = 'pending', submitted_at = now() where id = :'pay_s';
+-- The paid period ends before the admin gets to it: the "keep the period" upgrade no longer applies.
+update public.subscriptions set current_period_start = now() - interval '40 days',
+  current_period_end = now() - interval '10 days' where org_id = :org_b;
+select tests.login_as(:admin, 'aal2');
+select throws_ok(format($$ select public.admin_approve_payment(%L) $$, :'pay_s'), 'P0001', 'Quote out of date',
+  'a stale quote is not approved');
+select lives_ok(format($$ select public.admin_reject_payment(%L, 'Quote out of date') $$, :'pay_s'), 'it is rejected');
+select lives_ok($$ select public.admin_set_discount('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 10000, null) $$,
+  '100% discount');
+select tests.logout();
+select tests.login_as(:owner_b);
+select is(public.start_payment('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'pro', 'month',
+  'c0000000-0000-4000-8000-00000000b010') ->> 'status', 'approved', 'a fully discounted renewal is approved at once');
+select tests.logout();
+select is(private.subscription_state(:org_b) ->> 'status', 'active', 'and the org stays active');
+select is((select i.total from public.billing_invoices i join public.billing_payments b on b.id = i.payment_id
+           where b.client_uuid = 'c0000000-0000-4000-8000-00000000b010'), 0::bigint, 'invoiced at 0');
+
+select tests.login_as(:owner_b);
+select throws_ok($$ select public.loss_prevention_summary('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', now() - interval '1 day', now()) $$,
+  '42501', null, 'another org''s loss prevention: not allowed (its plan flag stays hidden)');
+select tests.logout();
+select ok(not has_function_privilege('authenticated', 'private.pos_sync_pull_v2(uuid, text, text, jsonb, integer)', 'execute'),
+  'old sync pull stays closed');
 
 select * from finish();
 rollback;

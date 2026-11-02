@@ -20,6 +20,9 @@ export const BILLING_ERRORS = [
   "nothing_to_pay",
   "plan_unavailable",
   "provider_unavailable",
+  "already_prepaid",
+  "not_a_downgrade",
+  "gateway_in_progress",
 ] as const;
 
 export type Interval = "month" | "year";

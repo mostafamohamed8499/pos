@@ -116,7 +116,9 @@ export async function submitReceipt(input: z.input<typeof receiptInput>): Promis
   const { data: file, error: readError } = await supabase.storage.from(RECEIPTS_BUCKET).download(path);
   if (readError || !file) return { ok: false, error: "receipt_missing" };
   const sha256 = createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest("hex");
-  const { error } = await supabase.rpc("submit_payment_receipt", {
+  // Service role: the RPC trusts this hash, so only the server may call it (owner checked there too).
+  const { error } = await createAdminClient().rpc("submit_payment_receipt", {
+    p_user_id: ctx.user.id,
     p_payment_id: paymentId,
     p_method: method,
     p_reference: reference,

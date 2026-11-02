@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { PostgrestError } from "@supabase/supabase-js";
 import { ok, type ActionResult } from "@/lib/action-result";
+import { superAdminOrNull } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { deliverPendingEmails } from "@/lib/email-outbox";
 import { getProvider } from "@/features/billing/providers";
@@ -13,7 +14,7 @@ import { getProvider } from "@/features/billing/providers";
 
 const ADMIN_ERRORS = [
   "mfa_required", "reason_required", "not_pending", "not_approved", "bad_amount", "bad_days", "not_in_trial",
-  "bad_date", "bad_discount", "bad_limits", "bad_features", "bad_plan", "bad_settings", "no_subscription",
+  "bad_date", "bad_discount", "bad_limits", "bad_features", "bad_plan", "bad_settings", "no_subscription", "quote_stale",
 ];
 
 function adminFail(error: PostgrestError | null): { ok: false; error: string } {
@@ -24,6 +25,7 @@ function adminFail(error: PostgrestError | null): { ok: false; error: string } {
 }
 
 async function call(fn: string, args: Record<string, unknown>, paths: string[]): Promise<ActionResult> {
+  if (!(await superAdminOrNull())) return { ok: false, error: "mfa_required" };
   const supabase = await createClient();
   const { error } = await supabase.rpc(fn as "admin_restore", args as never);
   if (error) return adminFail(error);
@@ -48,6 +50,8 @@ export async function rejectPayment(paymentId: string, why: string): Promise<Act
 
 /** Refund through the payment's provider (manual: the admin transferred it back), then record it. */
 export async function refundPayment(input: { paymentId: string; amount: number; note: string }): Promise<ActionResult> {
+  // Checked before anything reaches the provider: only a super admin with MFA moves money back.
+  if (!(await superAdminOrNull())) return { ok: false, error: "mfa_required" };
   const parsed = z.object({ paymentId: uuid, amount: z.number().int().positive(), note: z.string().max(500) }).safeParse(input);
   if (!parsed.success) return { ok: false, error: "bad_amount" };
   const supabase = await createClient();

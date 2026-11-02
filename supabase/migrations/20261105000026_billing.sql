@@ -361,6 +361,21 @@ as $$
   select p_start + case p_interval when 'year' then interval '1 year' else interval '1 month' end;
 $$;
 
+-- A scheduled change must cost less: a cheaper plan on the current interval, or monthly instead of
+-- yearly at no higher monthly price.
+create function private.is_downgrade(p_cur public.plans, p_cur_interval public.billing_interval,
+                                     p_tgt public.plans, p_tgt_interval public.billing_interval)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+    when p_tgt_interval = p_cur_interval then private.plan_price(p_tgt, p_cur_interval) < private.plan_price(p_cur, p_cur_interval)
+    when p_tgt_interval = 'month' then p_tgt.price_monthly <= p_cur.price_monthly
+    else false end;
+$$;
+
 -- Active usage against a plan's limits: the keys over the limit, {} when everything fits.
 create function private.over_limits(p_org_id uuid, p_limits jsonb)
 returns jsonb
@@ -457,6 +472,11 @@ begin
       raise exception 'Use a scheduled change' using errcode = 'P0001', hint = 'use_downgrade';
     end if;
     v_kind := case when (st ->> 'in_trial')::boolean then 'new' else 'renewal' end;
+    -- One period paid ahead at most: a stack of prepaid periods would make a later upgrade (priced
+    -- over the current period only) far too cheap.
+    if s.current_period_start is not null and s.current_period_start > p_now then
+      raise exception 'Already paid ahead' using errcode = 'P0001', hint = 'already_prepaid';
+    end if;
     v_charge := v_tgt_price;
     if v_status in ('restricted', 'canceled') or v_paid < p_now and v_status <> 'past_due' then
       v_mode := 'now';
@@ -761,7 +781,7 @@ begin
     raise exception 'A payment is open' using errcode = 'P0001', hint = 'payment_open';
   end if;
   v_quote := private.billing_quote(p_org_id, (select id from public.plans where code = p_plan_code), p_interval);
-  if (v_quote ->> 'total')::bigint <= 0 then
+  if (v_quote ->> 'charge')::bigint <= 0 then
     raise exception 'Nothing to pay' using errcode = 'P0001', hint = 'nothing_to_pay';
   end if;
   insert into public.billing_payments (org_id, client_uuid, plan_id, billing_interval, kind, quote,
@@ -770,13 +790,20 @@ begin
           (v_quote ->> 'subtotal')::bigint, (v_quote ->> 'vat')::bigint, (v_quote ->> 'total')::bigint,
           now() + interval '7 days', p_provider)
   returning * into v_row;
+  -- Fully discounted: nothing to transfer, so it is approved (and invoiced at 0) right away.
+  if v_row.total = 0 then
+    update public.billing_payments set status = 'pending', submitted_at = now() where id = v_row.id;
+    perform private.approve_payment(v_row.id, 'discount');
+    select * into v_row from public.billing_payments where id = v_row.id;
+  end if;
   return to_jsonb(v_row) - 'receipt_sha256';
 end;
 $$;
 
--- The owner's receipt for a manual payment. The file must already be in storage under the payment's
--- folder; the server computed p_sha256 from the stored bytes. Same reference or file twice → refused.
-create function public.submit_payment_receipt(p_payment_id uuid, p_method text, p_reference text,
+-- The owner's receipt for a manual payment (service role only: the server read the stored file with
+-- the owner's session and computed p_sha256 itself, so a caller can't pass off a reused file with a
+-- made-up hash). The file must be in the payment's folder. Same reference or file twice → refused.
+create function public.submit_payment_receipt(p_user_id uuid, p_payment_id uuid, p_method text, p_reference text,
                                               p_receipt_path text, p_sha256 text)
 returns jsonb
 language plpgsql
@@ -788,7 +815,9 @@ declare
   v_norm text := upper(regexp_replace(coalesce(p_reference, ''), '[^0-9A-Za-z]', '', 'g'));
 begin
   select * into v from public.billing_payments where id = p_payment_id for update;
-  if not found or not private.has_role(v.org_id, 'owner') then
+  if not found or not exists (select 1 from public.org_members m
+                              where m.org_id = v.org_id and m.user_id = p_user_id and m.role = 'owner'
+                                and m.status = 'active' and m.kind = 'person') then
     raise exception 'Not allowed' using errcode = '42501', hint = 'not_allowed';
   end if;
   if v.status <> 'awaiting_receipt' or v.provider <> 'manual' then
@@ -847,6 +876,10 @@ begin
   if v.status not in ('awaiting_receipt', 'pending') then
     raise exception 'Not open' using errcode = 'P0001', hint = 'not_pending';
   end if;
+  -- A gateway charge may still go through: it can be canceled once its quote has expired.
+  if v.provider <> 'manual' and now() < v.quote_expires_at then
+    raise exception 'Gateway payment in progress' using errcode = 'P0001', hint = 'gateway_in_progress';
+  end if;
   update public.billing_payments set status = 'canceled', decided_at = now(), decided_by = auth.uid(),
     decided_via = 'owner' where id = v.id;
 end;
@@ -862,6 +895,8 @@ set search_path = ''
 as $$
 declare
   tgt public.plans%rowtype;
+  cur public.plans%rowtype;
+  s public.subscriptions%rowtype;
   v_over jsonb;
 begin
   perform private.require_owner(p_org_id);
@@ -869,7 +904,13 @@ begin
   if not found then
     raise exception 'Unknown plan' using errcode = 'P0001', hint = 'plan_unavailable';
   end if;
-  perform 1 from public.subscriptions where org_id = p_org_id for update;
+  select * into s from public.subscriptions where org_id = p_org_id for update;
+  select * into cur from public.plans where id = s.plan_id;
+  -- Only to something cheaper (or monthly instead of yearly at no higher monthly price), and only
+  -- from a paid period: in a trial the owner simply pays for the plan they want.
+  if s.current_period_end is null or not private.is_downgrade(cur, s.billing_interval, tgt, p_interval) then
+    raise exception 'Not a downgrade' using errcode = 'P0001', hint = 'not_a_downgrade';
+  end if;
   v_over := private.over_limits(p_org_id, tgt.limits);
   if v_over <> '{}'::jsonb then
     raise exception 'Over the plan limits' using errcode = 'P0001', hint = 'downgrade_over_limits',
@@ -912,6 +953,7 @@ declare
   v_seq integer;
   v_number text;
   v_invoice public.billing_invoices%rowtype;
+  v_check jsonb;
 begin
   select * into v from public.billing_payments where id = p_payment_id for update;
   if not found then
@@ -925,6 +967,20 @@ begin
   select * into o from public.organizations where id = v.org_id;
   select * into v_set from public.platform_settings where id;
 
+  -- An admin approving later: the payment must still buy what it was quoted for (same kind and
+  -- period mode, plan still offered, usage within its limits). Else reject and ask for a new quote.
+  -- A gateway confirms within seconds of its quote and the money is already taken, so it isn't re-checked.
+  if p_via = 'admin' then
+    begin
+      v_check := private.billing_quote(v.org_id, v.plan_id, v.billing_interval);
+    exception when sqlstate 'P0001' then
+      v_check := null;
+    end;
+    if v_check is null or v_check ->> 'kind' <> v.kind or v_check ->> 'start_mode' <> v.quote ->> 'start_mode' then
+      raise exception 'Quote out of date' using errcode = 'P0001', hint = 'quote_stale';
+    end if;
+  end if;
+
   if v.quote ->> 'start_mode' = 'keep' then
     v_start := s.current_period_start;
     v_end := s.current_period_end;
@@ -936,6 +992,10 @@ begin
     if private.org_restricted(v.org_id) and s.admin_restricted_at is null then
       v_start := now();
     end if;
+    v_end := private.period_end(v_start, v.billing_interval);
+  elsif v.kind = 'upgrade' then
+    -- Month → year: the credit covered the old period up to the quote, so the new one starts there.
+    v_start := (v.quote ->> 'period_start')::timestamptz;
     v_end := private.period_end(v_start, v.billing_interval);
   else
     v_start := now();
@@ -1434,6 +1494,11 @@ begin
         jsonb_build_object('provider', p_provider, 'event_id', p_event_id, 'amount', p_amount, 'expected', v.total));
       v_result := jsonb_build_object('ok', false, 'reason', 'amount_mismatch');
     elsif v.status not in ('awaiting_receipt', 'pending') then
+      -- Money taken for a payment no longer open (canceled, rejected): the admins must settle it.
+      if v.status <> 'approved' then
+        perform private.platform_audit(v.org_id, 'platform.payment_paid_not_open', 'billing_payments', v.id, null,
+          jsonb_build_object('provider', p_provider, 'event_id', p_event_id, 'amount', p_amount, 'status', v.status));
+      end if;
       v_result := jsonb_build_object('ok', false, 'reason', 'not_pending');
     else
       if p_provider_ref is not null then
@@ -1495,7 +1560,9 @@ begin
     -- A scheduled change takes effect when the paid period ends (if usage still fits).
     if r.pending_plan_id is not null and r.current_period_end is not null and r.current_period_end <= p_now then
       select * into v_pending from public.plans where id = r.pending_plan_id;
-      if private.over_limits(r.org_id, v_pending.limits) = '{}'::jsonb then
+      if private.over_limits(r.org_id, v_pending.limits) = '{}'::jsonb
+         and private.is_downgrade((select p from public.plans p where p.id = r.plan_id), r.billing_interval,
+                                  v_pending, r.pending_interval) then
         update public.subscriptions set plan_id = r.pending_plan_id, billing_interval = r.pending_interval,
           pending_plan_id = null, pending_interval = null where org_id = r.org_id;
         v_downgrades := v_downgrades + 1;
@@ -1656,6 +1723,9 @@ security definer
 set search_path = ''
 as $$
 begin
+  if not private.has_role(p_org_id, 'owner', 'manager') then
+    raise exception 'Not allowed' using errcode = '42501', hint = 'not_allowed';
+  end if;
   perform private.require_feature(p_org_id, 'loss_prevention');
   return private.loss_prevention_summary_v1(p_org_id, p_from, p_to, p_store_id, p_register_id);
 end;
@@ -1672,6 +1742,9 @@ security definer
 set search_path = ''
 as $$
 begin
+  if not private.has_role(p_org_id, 'owner', 'manager') then
+    raise exception 'Not allowed' using errcode = '42501', hint = 'not_allowed';
+  end if;
   perform private.require_feature(p_org_id, 'loss_prevention');
   return private.loss_prevention_events_v1(p_org_id, p_from, p_to, p_store_id, p_register_id, p_member_id,
                                            p_kind, p_page);
@@ -1720,6 +1793,9 @@ revoke execute on function private.approve_payment(uuid, text), private.admin_su
   private.loss_prevention_events_v1(uuid, timestamptz, timestamptz, uuid, uuid, uuid, text, integer),
   private.pos_sync_pull_v3(uuid, text, text, jsonb, integer)
   from authenticated, service_role;
+revoke all on function private.pos_sync_pull_v2(uuid, text, text, jsonb, integer) from authenticated;
+revoke all on function private.claim_register_v1(uuid, uuid, boolean) from authenticated;
+revoke all on function private.enroll_till_key_v1(uuid, uuid, uuid, text, text, jsonb) from authenticated;
 revoke all on function public.is_platform_admin() from public, anon;
 grant execute on function public.is_platform_admin() to authenticated;
 revoke all on function public.billing_status(uuid) from public, anon;
@@ -1730,8 +1806,8 @@ revoke all on function public.quote_plan_change(uuid, text, public.billing_inter
 grant execute on function public.quote_plan_change(uuid, text, public.billing_interval) to authenticated;
 revoke all on function public.start_payment(uuid, text, public.billing_interval, uuid, text) from public, anon;
 grant execute on function public.start_payment(uuid, text, public.billing_interval, uuid, text) to authenticated;
-revoke all on function public.submit_payment_receipt(uuid, text, text, text, text) from public, anon;
-grant execute on function public.submit_payment_receipt(uuid, text, text, text, text) to authenticated;
+revoke all on function public.submit_payment_receipt(uuid, uuid, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.submit_payment_receipt(uuid, uuid, text, text, text, text) to service_role;
 revoke all on function public.cancel_payment(uuid) from public, anon;
 grant execute on function public.cancel_payment(uuid) to authenticated;
 revoke all on function public.schedule_downgrade(uuid, text, public.billing_interval) from public, anon;
