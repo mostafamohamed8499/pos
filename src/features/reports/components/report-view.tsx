@@ -27,8 +27,10 @@ function download(blob: Blob, fileName: string) {
 }
 
 /** A report: print header, warnings, KPIs and tables, with Excel and Print / PDF. */
-export function ReportView({ meta, kpis, tables, children }: {
+export function ReportView({ meta, kpis, tables, children, canExport = true }: {
   meta: ReportMeta; kpis?: Kpi[]; tables: ReportTable[]; children?: React.ReactNode;
+  /** The plan's reports_export flag: Excel and print are hidden without it. */
+  canExport?: boolean;
 }) {
   const t = useTranslations("reports");
   const locale = useLocale() as Locale;
@@ -88,14 +90,16 @@ export function ReportView({ meta, kpis, tables, children }: {
             <div>{t("export.printedAt", { at: formatDateTime(new Date(), locale) })}</div>
           </div>
         </div>
-        <div data-print="hide" className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={exportExcel} disabled={busy}>
-            <FileSpreadsheetIcon /> {t("export.excel")}
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => window.print()}>
-            <PrinterIcon /> {t("export.print")}
-          </Button>
-        </div>
+        {canExport && (
+          <div data-print="hide" className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={exportExcel} disabled={busy}>
+              <FileSpreadsheetIcon /> {t("export.excel")}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => window.print()}>
+              <PrinterIcon /> {t("export.print")}
+            </Button>
+          </div>
+        )}
       </div>
 
       {children}

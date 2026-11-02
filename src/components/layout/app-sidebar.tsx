@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import {
   BarChart3Icon,
   BoxesIcon,
+  CreditCardIcon,
   FolderTreeIcon,
   HomeIcon,
   KeyRoundIcon,
@@ -102,6 +103,7 @@ export function AppSidebar({
         { href: "/settings/registers", label: t("registers"), icon: MonitorSmartphoneIcon, editorOnly: true },
         { href: "/sync", label: t("sync"), icon: RefreshCwIcon, editorOnly: true },
         { href: "/settings/permissions", label: t("permissions"), icon: KeyRoundIcon, ownerOnly: true },
+        { href: "/billing", label: t("billing"), icon: CreditCardIcon, ownerOnly: true },
         // Every member sets their own PIN here; the rest of the page is for owners/managers.
         { href: "/settings/pos", label: t("posSettings"), icon: SettingsIcon },
       ],

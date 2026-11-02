@@ -16,6 +16,28 @@ type SubscriptionStatus = Database["public"]["Enums"]["subscription_status"];
 
 export type StoreSummary = { id: string; name: string; code: string };
 
+export type BillingSummary = {
+  status: SubscriptionStatus;
+  inTrial: boolean;
+  /** Paid (or trial, or comp) until. */
+  through: string | null;
+  trialEndsAt: string | null;
+  /** When new sales stop if nobody pays (grace end, or the admin restriction). */
+  restrictAt: string | null;
+  adminRestricted: boolean;
+  features: Record<string, boolean>;
+};
+
+/** Paused: the owner is sent to /billing, other members see a notice, tills stop new sales. */
+export function isRestricted(s: BillingSummary | null): boolean {
+  return s?.status === "restricted" || s?.status === "canceled";
+}
+
+/** A plan feature flag; no subscription row (platform/test data) = everything on. */
+export function hasFeature(s: BillingSummary | null, key: "reports_export" | "loss_prevention"): boolean {
+  return s?.features[key] ?? true;
+}
+
 export type AppContext = {
   user: { id: string; email: string | null; fullName: string | null };
   org: { id: string; name: string };
@@ -26,12 +48,27 @@ export type AppContext = {
   stores: StoreSummary[];
   /** Active branch from the active_store cookie, falling back to the first one. */
   store: StoreSummary | null;
-  subscription: { status: SubscriptionStatus; trialEndsAt: string | null } | null;
+  /** Effective billing state (public.billing_status: computed from dates, never a stale column). */
+  subscription: BillingSummary | null;
   /** The member's PIN predates the 6-digit rule (pin_length null) or someone else set it: /change-pin first. */
   pinChangeRequired: boolean;
   /** A paired till's own session: it only runs the sell screen, never the back office. */
   isDevice: boolean;
 };
+
+function billingSummary(raw: unknown): BillingSummary | null {
+  if (!raw || typeof raw !== "object") return null;
+  const b = raw as Record<string, unknown>;
+  return {
+    status: b.status as SubscriptionStatus,
+    inTrial: b.in_trial === true,
+    through: (b.through as string | null) ?? null,
+    trialEndsAt: (b.trial_ends_at as string | null) ?? null,
+    restrictAt: (b.restrict_at as string | null) ?? null,
+    adminRestricted: b.admin_restricted === true,
+    features: (b.features as Record<string, boolean> | null) ?? {},
+  };
+}
 
 /** Like requireAppContext, but sends cashiers away from edit-only pages. */
 export async function requireEditor(): Promise<AppContext> {
@@ -91,11 +128,7 @@ export const requireAppContext = cache(async (): Promise<AppContext> => {
       .eq("org_id", membership.org.id)
       .eq("is_active", true)
       .order("created_at"),
-    supabase
-      .from("subscriptions")
-      .select("status, trial_ends_at")
-      .eq("org_id", membership.org.id)
-      .maybeSingle(),
+    supabase.rpc("billing_status", { p_org_id: membership.org.id }),
     // RLS: only the member's own PIN row is visible.
     supabase.from("member_pins").select("pin_length, must_change").eq("org_id", membership.org.id).maybeSingle(),
   ]);
@@ -112,9 +145,7 @@ export const requireAppContext = cache(async (): Promise<AppContext> => {
     canEdit: membership.role === "owner" || membership.role === "manager",
     stores,
     store,
-    subscription: subscriptionRes.data
-      ? { status: subscriptionRes.data.status, trialEndsAt: subscriptionRes.data.trial_ends_at }
-      : null,
+    subscription: billingSummary(subscriptionRes.data),
     pinChangeRequired: !!pinRes.data && (pinRes.data.pin_length !== 6 || pinRes.data.must_change),
     isDevice: membership.kind === "device",
   };

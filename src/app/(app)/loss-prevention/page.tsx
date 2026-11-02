@@ -7,7 +7,8 @@ import { ListPagination, pageFrom } from "@/components/data/list-pagination";
 import { DateRange } from "@/features/controls/components/date-range";
 import { dateRange } from "@/features/controls/queries";
 import type { Locale } from "@/i18n/config";
-import { requireEditor } from "@/lib/auth";
+import { hasFeature, requireEditor } from "@/lib/auth";
+import { NotInPlan } from "@/features/billing/components/not-in-plan";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { formatEgp } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
@@ -28,6 +29,7 @@ const UUID = /^[0-9a-f-]{36}$/i;
 // price overrides and drawer variances; then the events behind each number.
 export default async function LossPreventionPage({ searchParams }: PageProps<"/loss-prevention">) {
   const ctx = await requireEditor();
+  if (!hasFeature(ctx.subscription, "loss_prevention")) return <NotInPlan isOwner={ctx.role === "owner"} />;
   const params = await searchParams;
   const t = await getTranslations("lossPrevention");
   const tRoles = await getTranslations("roles");
