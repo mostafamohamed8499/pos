@@ -1,6 +1,15 @@
 # Phase 7 — Subscription billing + super admin panel (no gateway yet)
 
-Status: **Approved (2026-11-02).**
+Status: **Approved and implemented (2026-11-02).** Deviations from this plan:
+- Grace/restriction dates aren't stored columns: `private.subscription_state` derives them; `billing_tick` only persists
+  `status` (for listings) and queues emails.
+- Receipts are uploaded as is (photo or PDF, 5 MB), not resized: resizing would change the bytes the server hashes.
+- Feature flag `reports_export` is a UI gate (exports are built in the browser); `loss_prevention` is enforced in the RPCs.
+- Restricted orgs: growth is blocked by triggers on the tables (every path), not inside each RPC.
+- The till lets the sale in progress finish by the time its first line went in (`firstLineAt`), not by when the cart
+  was created.
+- Refunds are recorded (`admin_refund_payment`, status `refunded`); no credit-note document yet.
+- No concurrency script: the double/concurrent approval is serialized by the payment row lock and covered in pgTAP.
 ## Context
 Every org gets a `trialing` subscription at onboarding (`create_organization`), and `plans.limits` already cap staff
 and registers (`private.plan_limit` + triggers in `…0021_staff`). Nothing else exists: no way to pay, no lifecycle
