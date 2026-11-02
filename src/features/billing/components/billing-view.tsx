@@ -215,7 +215,8 @@ export function BillingView({ orgId, locale, overview, payments, invoices }: Pro
                 )}
               </ul>
             )}
-            {problem.error === "use_downgrade" && (
+            {/* After an over-limit refusal the owner archives what's extra, then tries again from here. */}
+            {(problem.error === "use_downgrade" || (problem.error === "downgrade_over_limits" && selected)) && (
               <Button className="self-start" size="sm" onClick={downgrade} disabled={pending}>
                 {t("downgrade")}
               </Button>

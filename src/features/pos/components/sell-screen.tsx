@@ -128,7 +128,8 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
   // cash movements and closing the drawer still work). Offline, the cached schedule decides.
   const billing = useTillBilling(config.billing);
   const restrictAt = config.billing?.restrict_at ? Date.parse(config.billing.restrict_at) : null;
-  const finishingCart = cart.lines.length > 0 && restrictAt !== null && Date.parse(cart.startedAt) < restrictAt;
+  const finishingCart =
+    cart.lines.length > 0 && restrictAt !== null && Date.parse(cart.firstLineAt ?? cart.startedAt) < restrictAt;
   const salesPaused = billing.kind === "restricted" && !finishingCart;
   const { printer, element: printElement } = useBrowserPrinter();
 
@@ -174,7 +175,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
   // ---------------------------------------------------------------------------
   const addLine = useCallback((variant: PosVariant, quantity: number, scale?: { barcode: string; price: number | null }) => {
     const key = crypto.randomUUID();
-    dispatch({ type: "add", variant, quantity, key, scale });
+    dispatch({ type: "add", variant, quantity, key, scale, at: new Date().toISOString() });
     setSelectedKey(key);
   }, []);
 
