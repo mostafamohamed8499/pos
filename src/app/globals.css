@@ -151,3 +151,29 @@
     width: 80mm;
   }
 }
+
+/* Reports (Print / PDF): A4, without the app's sidebar, header and controls. */
+@media print {
+  @page report {
+    size: A4;
+    margin: 12mm;
+  }
+  body:has([data-report-print]) {
+    page: report;
+  }
+  body:has([data-report-print]) [data-slot="sidebar-gap"],
+  body:has([data-report-print]) [data-slot="sidebar-container"],
+  body:has([data-report-print]) [data-slot="sidebar-inset"] > header,
+  [data-print="hide"] {
+    display: none !important;
+  }
+  body:has([data-report-print]) [data-slot="sidebar-inset"] > div {
+    padding: 0 !important;
+  }
+  [data-report-print] table {
+    font-size: 9pt;
+  }
+  [data-report-print] tr {
+    break-inside: avoid;
+  }
+}

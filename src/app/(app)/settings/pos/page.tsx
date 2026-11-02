@@ -12,7 +12,7 @@ export default async function PosSettingsPage() {
     // The cashier discount limit is the cashier row of the permission matrix (/settings/permissions).
     supabase.from("role_permissions").select("max_discount_bp").eq("org_id", ctx.org.id).eq("role", "cashier").single(),
     ctx.store && ctx.canEdit
-      ? supabase.from("stores").select("scale_barcode").eq("id", ctx.store.id).single()
+      ? supabase.from("stores").select("scale_barcode, day_cutoff_hour").eq("id", ctx.store.id).single()
       : Promise.resolve({ data: null, error: null }),
     supabase.rpc("my_offline_key_status", { p_org_id: ctx.org.id }),
   ]);
@@ -29,6 +29,7 @@ export default async function PosSettingsPage() {
         maxDiscountBp={orgRes.data.max_discount_bp}
         storeName={ctx.store?.name ?? null}
         scaleFormat={isValidScaleFormat(scale) ? scale : DEFAULT_SCALE_FORMAT}
+        dayCutoffHour={storeRes.data?.day_cutoff_hour ?? null}
         hasPin={!!key.has_pin}
         hasOfflineKey={!!key.has_key}
       />
