@@ -11,7 +11,7 @@ const ROLE = {
 } as const;
 type Role = keyof typeof ROLE;
 
-function layout(arLines: string[], enLines: string[], link?: { href: string; ar: string; en: string }): string {
+export function layout(arLines: string[], enLines: string[], link?: { href: string; ar: string; en: string }): string {
   const p = (lines: string[]) => lines.map((l) => `<p>${l}</p>`).join("");
   const button = link
     ? `<p><a href="${escapeHtml(link.href)}" style="display:inline-block;padding:10px 16px;background:#111;color:#fff;border-radius:6px;text-decoration:none">${link.ar} / ${link.en}</a></p>`

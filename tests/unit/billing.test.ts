@@ -80,3 +80,51 @@ describe("till billing state", () => {
     expect(tillBillingState(seen, now - 30 * DAY)).toEqual({ kind: "restricted" });
   });
 });
+
+describe("payment providers", async () => {
+  const { mockProvider, simulateMockWebhook, verifyMockSignature, MOCK_SIGNATURE_HEADER } = await import(
+    "@/features/billing/providers/mock"
+  );
+  const { manualProvider } = await import("@/features/billing/providers/manual");
+  const SECRET = "s".repeat(40);
+  const PAY = "c0000000-0000-4000-8000-000000000001";
+  const req = (body: string, headers: Record<string, string>) =>
+    new Request("http://x/api/billing/webhook/mock", { method: "POST", body, headers });
+
+  it("mock: a signed webhook is genuine", async () => {
+    const { body, headers } = simulateMockWebhook(SECRET, { paymentId: PAY, type: "paid", amount: 68400, eventId: "e1" });
+    await expect(mockProvider(SECRET).verifyWebhook(req(body, headers))).resolves.toMatchObject({
+      eventId: "e1",
+      paymentId: PAY,
+      type: "paid",
+      amount: 68400,
+    });
+  });
+  it("mock: a tampered body, another secret or no signature is refused", async () => {
+    const { body, headers } = simulateMockWebhook(SECRET, { paymentId: PAY, type: "paid", amount: 68400 });
+    const tampered = body.replace("68400", "1");
+    await expect(mockProvider(SECRET).verifyWebhook(req(tampered, headers))).resolves.toBeNull();
+    await expect(mockProvider("x".repeat(40)).verifyWebhook(req(body, headers))).resolves.toBeNull();
+    await expect(mockProvider(SECRET).verifyWebhook(req(body, {}))).resolves.toBeNull();
+  });
+  it("mock: an old signature (replay after 5 minutes) is refused", () => {
+    const t = 1_800_000_000;
+    const { body, headers } = simulateMockWebhook(SECRET, { paymentId: PAY, type: "failed", amount: 1 }, t);
+    expect(verifyMockSignature(SECRET, body, headers[MOCK_SIGNATURE_HEADER], t + 299)).not.toBeNull();
+    expect(verifyMockSignature(SECRET, body, headers[MOCK_SIGNATURE_HEADER], t + 301)).toBeNull();
+  });
+  it("mock: charges wait for the webhook; refunds are simulated", async () => {
+    const p = mockProvider(SECRET);
+    const charge = await p.createCharge({ paymentId: PAY, orgId: PAY, total: 1, currency: "EGP", description: "x", instructions: {} });
+    expect(charge).toEqual({ kind: "pending", providerRef: `mock_${PAY}` });
+    await expect(p.refund({ paymentId: PAY, providerRef: null, amount: 1 })).resolves.toMatchObject({ kind: "refunded" });
+  });
+  it("manual: instructions, no webhooks, refunds by hand", async () => {
+    const instructions = { instapay: "shop@instapay" };
+    await expect(
+      manualProvider.createCharge({ paymentId: PAY, orgId: PAY, total: 1, currency: "EGP", description: "x", instructions }),
+    ).resolves.toEqual({ kind: "instructions", instructions });
+    await expect(manualProvider.verifyWebhook(req("{}", {}))).resolves.toBeNull();
+    await expect(manualProvider.refund({ paymentId: PAY, providerRef: null, amount: 1 })).resolves.toEqual({ kind: "manual" });
+  });
+});
