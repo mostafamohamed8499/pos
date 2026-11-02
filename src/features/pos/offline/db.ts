@@ -1,5 +1,6 @@
 "use client";
 
+import type { CachedBilling } from "@/lib/billing";
 import Dexie, { type Table } from "dexie";
 import type { SellBy } from "@/lib/quantity";
 import type { Cart } from "../cart/cart-reducer";
@@ -66,6 +67,8 @@ export type RegisterConfig = {
     cashierMemberId: string | null;
     openingCash: number;
   } | null;
+  /** The org's subscription schedule, kept so an offline till honours grace and stops new sales on time. */
+  billing?: CachedBilling | null;
   updatedAt: string;
 };
 

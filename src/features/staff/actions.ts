@@ -8,6 +8,7 @@ import { fail, ok, type ActionResult } from "@/lib/action-result";
 import { ACTIVE_ORG_COOKIE, ACTIVE_STORE_COOKIE, requireAppContext, requireEditor } from "@/lib/auth";
 import { normalizePairingCode } from "@/lib/pairing-code";
 import { sendEmail } from "@/lib/email";
+import { deliverPendingEmails } from "@/lib/email-outbox";
 import { createAdminClient, createInertAccount, deleteAccount } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { POS_REGISTER_COOKIE } from "@/features/pos/queries";
@@ -20,7 +21,7 @@ import {
   transferSchema,
   updateStaffSchema,
 } from "./schemas";
-import { invitationEmail, ownerNoticeEmail } from "./emails";
+import { invitationEmail } from "./emails";
 import { lookupInvitation, tokenSchema } from "./invitations";
 
 // Staff, invitations, pairing and ownership. Every rule (roles, branches, plan limits) is checked by
@@ -137,30 +138,6 @@ async function afterOwnerRule(data: unknown, error: Hinted): Promise<ActionResul
   }
   revalidatePath("/staff");
   return ok();
-}
-
-/**
- * Sends what the database queued (private.email_outbox, written with the change it reports). An
- * email that fails stays queued (up to 5 tries) and goes with the next owner change.
- */
-async function deliverPendingEmails() {
-  const admin = createAdminClient();
-  const { data } = await admin.rpc("claim_pending_emails", { p_limit: 20 });
-  for (const e of data ?? []) {
-    const d = e.data as { actor_name?: string | null; owner_name?: string | null; new_role?: "manager" | "cashier" | null; at?: string };
-    const sent = await sendEmail(
-      ownerNoticeEmail({
-        to: e.to_email,
-        orgName: e.org_name,
-        kind: e.kind as "owner_demoted" | "owner_deactivated" | "owner_added",
-        actorName: d.actor_name ?? null,
-        ownerName: d.owner_name ?? null,
-        newRole: d.new_role ?? null,
-        at: d.at ?? new Date().toISOString(),
-      }),
-    );
-    await admin.rpc("mark_email_sent", { p_id: e.id, p_error: sent ? undefined : "smtp" });
-  }
 }
 
 export async function resetStaffPin(memberId: string, key: z.input<typeof pinKeySchema>): Promise<ActionResult> {

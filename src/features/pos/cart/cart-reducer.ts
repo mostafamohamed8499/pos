@@ -41,10 +41,12 @@ export type Cart = {
   /** Approval of this cart's price overrides (when the role needs one). */
   overrideApproval?: KindApproval | null;
   startedAt: string;
+  /** When the first line went in (a paused subscription still lets that sale finish). */
+  firstLineAt?: string;
 };
 
 export type CartAction =
-  | { type: "add"; variant: PosVariant; quantity: number; key: string; scale?: CartLine["scale"] }
+  | { type: "add"; variant: PosVariant; quantity: number; key: string; scale?: CartLine["scale"]; at?: string }
   | { type: "setQuantity"; key: string; quantity: number }
   | { type: "setLineDiscount"; key: string; discount: Discount | null }
   | { type: "setPriceOverride"; key: string; price: number | null }
@@ -118,7 +120,7 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
         discount: null,
         scale: action.scale ?? null,
       };
-      return { ...cart, approval: null, lines: [...cart.lines, line] };
+      return { ...cart, approval: null, lines: [...cart.lines, line], firstLineAt: cart.lines.length ? cart.firstLineAt : action.at };
     }
     case "setQuantity":
       return {

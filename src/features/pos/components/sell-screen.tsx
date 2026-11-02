@@ -53,6 +53,7 @@ import { PaymentDialog } from "./payment-dialog";
 import { ProductGrid, type ProductGridHandle } from "./product-grid";
 import { ReceiptDialog } from "./receipt-dialog";
 import { SyncSheet } from "./sync-status";
+import { TillBillingBar, useTillBilling } from "./billing-bar";
 import { PosTopBar, ShortcutsHelp } from "./top-bar";
 import { WeightDialog } from "./weight-dialog";
 
@@ -123,6 +124,13 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
   const [receipt, setReceipt] = useState<{ data: ReceiptData; changeDue: number; afterSale: boolean } | null>(null);
   const [autoPrint, setAutoPrint] = useState(loadAutoPrint);
   const gridRef = useRef<ProductGridHandle>(null);
+  // Subscription paused: the sale already in progress may be paid, new ones may not (returns,
+  // cash movements and closing the drawer still work). Offline, the cached schedule decides.
+  const billing = useTillBilling(config.billing);
+  const restrictAt = config.billing?.restrict_at ? Date.parse(config.billing.restrict_at) : null;
+  const finishingCart =
+    cart.lines.length > 0 && restrictAt !== null && Date.parse(cart.firstLineAt ?? cart.startedAt) < restrictAt;
+  const salesPaused = billing.kind === "restricted" && !finishingCart;
   const { printer, element: printElement } = useBrowserPrinter();
 
   const priced = useMemo(() => priceCart(cart, pos.pricesIncludeTax), [cart, pos.pricesIncludeTax]);
@@ -167,7 +175,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
   // ---------------------------------------------------------------------------
   const addLine = useCallback((variant: PosVariant, quantity: number, scale?: { barcode: string; price: number | null }) => {
     const key = crypto.randomUUID();
-    dispatch({ type: "add", variant, quantity, key, scale });
+    dispatch({ type: "add", variant, quantity, key, scale, at: new Date().toISOString() });
     setSelectedKey(key);
   }, []);
 
@@ -411,6 +419,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
 
   function pay() {
     if (cart.lines.length === 0 || submitting) return;
+    if (salesPaused) return void toast.error(t("billingPaused"));
     // Never sell a cart that belongs to someone else (it can only get here by resuming with approval).
     if (cart.owner.memberId !== me.memberId) return;
     if (approvalNeeded) {
@@ -650,6 +659,8 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
           saveAutoPrint(v);
         }}
       />
+
+      <TillBillingBar state={billing} canFinishCart={billing.kind === "restricted" && finishingCart} />
 
       {exchange && (
         <div role="status" className="flex items-center gap-3 border-b bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">

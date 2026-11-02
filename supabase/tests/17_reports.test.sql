@@ -362,7 +362,7 @@ select is(tests.hint_of($$ select public.report_sales('aaaaaaaa-aaaa-aaaa-aaaa-a
 select is(tests.hint_of($$ select public.report_shifts('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', current_date, current_date) $$),
   'not_allowed', 'shift history too');
 
-select tests.login_as('55555555-5555-5555-5555-555555555555');
+select tests.login_as('55555555-5555-5555-5555-555555555555', 'aal2');
 select is(tests.hint_of($$ select public.report_sales('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', current_date, current_date) $$),
   'not_allowed', 'super admins don''t read shop reports');
 select tests.logout();

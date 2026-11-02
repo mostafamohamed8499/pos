@@ -10,7 +10,7 @@ import { ReportView } from "@/features/reports/components/report-view";
 import { formatCell } from "@/features/reports/format";
 import { completeness, filterOptions, reportFilters } from "@/features/reports/queries";
 import type { Locale } from "@/i18n/config";
-import { requireEditor } from "@/lib/auth";
+import { hasFeature, requireEditor } from "@/lib/auth";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { formatEgp } from "@/lib/money";
 import { formatWeight } from "@/lib/weight";
@@ -64,6 +64,7 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
         meta={{ title: t(`titles.${key}`), fileName: `${key}-${filters.from}-${filters.to}`, lines, warnings }}
         kpis={built.kpis}
         tables={built.tables}
+        canExport={hasFeature(ctx.subscription, "reports_export")}
       >
         <ReportFilters ctx={ctx} report={key} filters={filters} options={opts} />
       </ReportView>

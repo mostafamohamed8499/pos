@@ -1,5 +1,6 @@
 "use client";
 
+import { mergeBilling } from "@/lib/billing";
 import type { Cart } from "../cart/cart-reducer";
 import { getMeta, setMeta, type HeldRow, type PosDb, type RegisterConfig } from "./db";
 import type { Outcome, PullAnswer, Transport } from "./transport";
@@ -81,6 +82,7 @@ export async function applyPage(db: PosDb, a: PullAnswer) {
         },
         register: { id: a.register.id, name: a.register.name, code: a.register.code, isActive: a.register.is_active },
         shift,
+        billing: mergeBilling(current?.billing, a.billing),
         updatedAt: new Date().toISOString(),
       });
 
@@ -191,3 +193,4 @@ export async function applyPage(db: PosDb, a: PullAnswer) {
     },
   );
 }
+
