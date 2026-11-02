@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import { BillingView } from "@/features/billing/components/billing-view";
 import { mockEnabled } from "@/features/billing/providers";
@@ -10,6 +11,8 @@ import { createClient } from "@/lib/supabase/server";
 // receipt), payment history and invoices.
 export default async function BillingPage() {
   const ctx = await requireAppContext();
+  // Pages render alongside their layout: check here too before the owner-only RPC.
+  if (ctx.role !== "owner" || ctx.isDevice) redirect("/");
   const locale = (await getLocale()) as Locale;
   const supabase = await createClient();
   const [overview, payments, invoices] = await Promise.all([

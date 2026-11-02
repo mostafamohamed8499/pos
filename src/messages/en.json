@@ -881,7 +881,8 @@
       "by": "By",
       "approvedBy": "Approved by",
       "signature": "Signature"
-    }
+    },
+    "billingPaused": "Subscription paused: new sales are blocked until the owner pays."
   },
   "posSettings": {
     "title": "POS settings",
@@ -1737,7 +1738,7 @@
     "mfa": {
       "title": "Two-step verification",
       "enrollIntro": "Super admin access needs an authenticator app. Scan the code, then enter the 6-digit code it shows.",
-      "secret": "Or type this key: {secret}",
+      "secret": "Or type this key:",
       "verifyIntro": "Enter the 6-digit code from your authenticator app.",
       "code": "Code",
       "verify": "Verify",
@@ -1804,7 +1805,8 @@
       "restrictReason": "Reason (shown to the owner)",
       "restore": "Restore",
       "history": "Admin actions",
-      "done": "Saved"
+      "done": "Saved",
+      "name": "Organization"
     },
     "plans": {
       "code": "Code",

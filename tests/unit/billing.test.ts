@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billingAmounts, prorateCredit, prorateUpgrade, tillBillingState, type CachedBilling } from "@/lib/billing";
+import { billingAmounts, mergeBilling, prorateCredit, prorateUpgrade, tillBillingState, type CachedBilling } from "@/lib/billing";
 
 // Same vectors as supabase/tests/19_billing.test.sql (private.prorate_upgrade / prorate_credit /
 // billing_amounts). Keep them in sync.
@@ -74,6 +74,13 @@ describe("till billing state", () => {
   });
   it("blocks at once when the server already said restricted", () => {
     expect(tillBillingState(billing({ status: "restricted" }), now)).toEqual({ kind: "restricted" });
+  });
+  it("a pull keeps the latest server time seen and takes the new schedule", () => {
+    const older = billing({ server_now: new Date(now + DAY).toISOString() });
+    const paid = billing({ status: "active", restrict_at: new Date(now + 40 * DAY).toISOString(), server_now: new Date(now).toISOString() });
+    expect(mergeBilling(older, paid)).toMatchObject({ status: "active", server_now: new Date(now + DAY).toISOString() });
+    expect(mergeBilling(older, undefined)).toBe(older);
+    expect(mergeBilling(older, null)).toBeNull();
   });
   it("a clock set back can't extend grace", () => {
     const seen = billing({ server_now: new Date(now + 6 * DAY).toISOString() });

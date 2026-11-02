@@ -73,6 +73,14 @@ export function tillBillingState(billing: CachedBilling | null | undefined, devi
   return { kind: "ok" };
 }
 
+/** The newest billing state, never with an older server time than the till already saw (clock set back). */
+export function mergeBilling(previous: CachedBilling | null | undefined, next: CachedBilling | null | undefined): CachedBilling | null {
+  if (next === undefined) return previous ?? null;
+  if (!next) return null;
+  const seen = Math.max(previous ? Date.parse(previous.server_now) || 0 : 0, Date.parse(next.server_now) || 0);
+  return { ...next, server_now: new Date(seen).toISOString() };
+}
+
 /** Whole days until a date, rounded up; 0 once it has passed. */
 export function daysUntil(at: string, now: number = Date.now()): number {
   return Math.max(0, Math.ceil((Date.parse(at) - now) / DAY_MS));

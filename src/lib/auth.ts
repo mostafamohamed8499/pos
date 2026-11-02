@@ -112,6 +112,9 @@ export const requireAppContext = cache(async (): Promise<AppContext> => {
     const supabase = await createClient();
     const { data: removed } = await supabase.rpc("my_access_removed");
     if (removed) redirect("/auth/signout?reason=deactivated");
+    // A platform admin with no shop of their own works in the admin panel.
+    const { data: platformAdmin } = await supabase.rpc("is_platform_admin");
+    if (platformAdmin) redirect("/admin");
     redirect("/onboarding");
   }
 
@@ -163,4 +166,25 @@ export async function requireBackOffice(): Promise<AppContext> {
   const ctx = await requireAppContextWithPin();
   if (ctx.isDevice) redirect("/sell");
   return ctx;
+}
+
+/** Platform admin who hasn't passed MFA yet (the /admin/mfa page). Others go home. */
+export const requirePlatformAdmin = cache(async (): Promise<{ id: string; email: string | null; aal2: boolean }> => {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  if (!data?.claims) redirect("/login");
+  const { data: isAdmin } = await supabase.rpc("is_platform_admin");
+  if (!isAdmin) redirect("/");
+  return { id: data.claims.sub, email: (data.claims.email as string | undefined) ?? null, aal2: data.claims.aal === "aal2" };
+});
+
+/**
+ * The super admin panel: a platform admin with an MFA (aal2) session. The database refuses every
+ * super-admin read and write without aal2 too; this only decides what to render. Pages call it as
+ * well as the layout: they render in parallel, so a page must not query before the check.
+ */
+export async function requireSuperAdmin() {
+  const admin = await requirePlatformAdmin();
+  if (!admin.aal2) redirect("/admin/mfa");
+  return admin;
 }

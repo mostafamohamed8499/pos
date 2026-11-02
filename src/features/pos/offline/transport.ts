@@ -1,5 +1,6 @@
 "use client";
 
+import type { CachedBilling } from "@/lib/billing";
 import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/types/database";
 import type { RolePermissions } from "@/lib/permissions";
@@ -100,6 +101,8 @@ export type PullAnswer = {
   }>;
   last_return_seq: number;
   last_z_seq: number;
+  /** The org's billing state (pos_sync_pull v4); null for orgs without a subscription. */
+  billing?: CachedBilling | null;
   store: {
     id: string; name: string; code: string; phone: string | null; address: string | null; receipt_header: string | null;
     receipt_footer: string | null; scale_barcode: unknown; is_active: boolean;
