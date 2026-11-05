@@ -4,9 +4,10 @@ import type { Database } from "@/types/database";
 
 // /pair: a fresh till enters its pairing code. /invite: the invitation link (accepting needs a sign-in).
 // /api/billing: provider webhooks (signed) and the cron (bearer secret) authenticate themselves.
-const PUBLIC_PATHS = ["/login", "/signup", "/auth", "/pair", "/invite", "/api/billing"];
+// /api/email/cron: the email retry cron (bearer secret).
+const PUBLIC_PATHS = ["/login", "/signup", "/auth", "/pair", "/invite", "/api/billing", "/api/email/cron"];
 
-function isPublicPath(pathname: string) {
+export function isPublicPath(pathname: string) {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
