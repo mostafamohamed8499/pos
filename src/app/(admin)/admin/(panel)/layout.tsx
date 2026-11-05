@@ -14,6 +14,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/">) {
     { href: "/admin/orgs", label: t("nav.orgs") },
     { href: "/admin/plans", label: t("nav.plans") },
     { href: "/admin/settings", label: t("nav.settings") },
+    { href: "/admin/emails", label: t("nav.emails") },
   ];
   return (
     <div className="min-h-svh bg-muted/30">

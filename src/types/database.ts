@@ -1089,6 +1089,9 @@ isOneToOne: false
 "admin_extend_trial":
 { Args: { "p_days": number,"p_org_id": string }; Returns: undefined
                            },
+"admin_failed_emails":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "admin_org_detail":
 { Args: { "p_org_id": string }; Returns: Json
                            },
@@ -1112,6 +1115,9 @@ isOneToOne: false
                            },
 "admin_restrict":
 { Args: { "p_org_id": string,"p_reason": string }; Returns: undefined
+                           },
+"admin_retry_email":
+{ Args: { "p_id": string }; Returns: undefined
                            },
 "admin_save_plan":
 { Args: { "p_plan": Json }; Returns: string

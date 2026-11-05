@@ -1736,6 +1736,7 @@
       "orgs": "Organizations",
       "plans": "Plans",
       "settings": "Settings",
+      "emails": "Emails",
       "backToApp": "Back to the shop"
     },
     "mfa": {
@@ -1840,6 +1841,20 @@
       "taxId": "Tax ID",
       "saved": "Settings saved"
     },
+    "emails": {
+      "title": "Undelivered emails",
+      "intro": "Emails that failed at least once. They are retried automatically (5 min, 15 min, 1 h, 4 h, then every 12 h, 8 tries). After the last try they stop until you retry them.",
+      "none": "Every email went out.",
+      "org": "Organization",
+      "kind": "Email",
+      "to": "To",
+      "attempts": "Tries",
+      "error": "Last error",
+      "next": "Next try",
+      "dead": "Stopped",
+      "retry": "Retry now",
+      "done": "Queued again."
+    },
     "errors": {
       "mfa_required": "Verify with your authenticator first.",
       "reason_required": "Give a reason.",
@@ -1858,7 +1873,8 @@
       "validation": "Check the fields.",
       "forbidden": "Not allowed.",
       "unexpectedError": "Something went wrong. Please try again.",
-      "quote_stale": "This payment no longer matches the subscription (it changed since the quote). Reject it so the owner can pay again."
+      "quote_stale": "This payment no longer matches the subscription (it changed since the quote). Reject it so the owner can pay again.",
+      "not_found": "Not found."
     }
   }
 }

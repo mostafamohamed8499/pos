@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "regions": ["fra1"],
+  "crons": [
+    { "path": "/api/billing/cron", "schedule": "0 * * * *" },
+    { "path": "/api/email/cron", "schedule": "*/10 * * * *" }
+  ]
+}
