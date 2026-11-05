@@ -434,8 +434,8 @@ enabled = true
 project_id = "whulmgfjyqkacjklbpyh"
 
 [remotes.staging.auth]
-site_url = "https://pos-staging.vercel.app"
-additional_redirect_urls = ["https://pos-staging.vercel.app/auth/callback", "https://pos-staging.vercel.app/auth/confirm**"]
+site_url = "https://pos-staging-theta.vercel.app"
+additional_redirect_urls = ["https://pos-staging-theta.vercel.app/auth/callback", "https://pos-staging-theta.vercel.app/auth/confirm**"]
 minimum_password_length = 8
 
 [remotes.staging.auth.rate_limit]
