@@ -102,6 +102,7 @@ Policies use `col in (select private.user_org_ids(...))` so the set is computed 
 | `…0024_dashboard_minutes` | Dashboard comparison to the minute: `private.dashboard_kpis(stores, now)` (whole hours from the rollup, the current hour from raw rows via `private.rpt_window`), indexes on each sale's / return's till time, `report_dashboard` returns `compared_at` |
 | `…0025_billing_enum` | `subscription_status` + `restricted`, `billing_interval` (month/year); own migration so the values commit before use |
 | `…0026_billing` | Phase 7: `plans.price_yearly` / `features` (+ Business), `enforce_store_limit` (`plan_limit_stores`), `platform_settings` (instructions, VAT, grace, seller, `providers`), subscription interval/comp/discount/admin restriction/scheduled change, `private.subscription_state` (effective status from dates), shared math `private.prorate_upgrade` / `prorate_credit` / `billing_amounts`, `private.billing_quote`, `billing_payments` (dedup of reference + receipt file across orgs), `billing_invoices` (`INV-{year}-{seq:6}`, immutable), `private.billing_events` / `billing_notices`, `billing-receipts` bucket, owner RPCs (`billing_overview`, `quote_plan_change`, `start_payment`, `submit_payment_receipt`, `cancel_payment`, `schedule_downgrade`, `cancel_scheduled_change`), `billing_status`, `private.approve_payment`, `admin_*` RPCs, `billing_provider_event`, `billing_tick`, growth blocks + `billing_restricted` flags, loss-prevention behind `loss_prevention`, `pos_sync_pull` v4 (`billing`), `private.is_super_admin()` requires aal2 |
+| `…0027_email_retry` | Email retry job: `email_outbox.next_attempt_at`, backoff 5 min → 12 h (`private.email_retry_delay`), 8 tries (`private.email_max_attempts`), `claim_pending_emails` only takes due rows, `mark_email_sent` schedules the next try and never un-sends, super admin `admin_failed_emails` / `admin_retry_email` (`/admin/emails`, audited `platform.email_retry`) |
 | `…0011_catalog_inventory` | Phase 2: `products.search_text` (Arabic-normalised, trigram), `products.image_path`, `product_variants.low_stock_threshold`, `org_barcode_counters` + EAN-13 auto-barcodes, `inventory_movements.reason_code` + `seq`, RPCs `adjust_stock`, `variant_movements`, `search_products`, `search_inventory`, `save_product`, `import_products`, `catalog_conflicts`, `reorder_categories`, storage bucket `product-images` |
 
 Notes:
@@ -184,7 +185,7 @@ Notes:
 - **Devices are bound to their register** (`private.device_may_use` in `claim_register`, `pos_sync_pull`, `enroll_till_key`, `change_pin_on_till`; `claim_register_v1` / `enroll_till_key_v1` keep the 0015 bodies). Re-pairing a register turns its old device off, refused (`previous_device_pending`) while it reported unsynced rows. A paired till has no sign-out button (nobody could sign it in again); unpair it from `/settings/registers`.
 - **Accepting an invitation** needs a session from an email link (`amr` otp; a password session gets `invitation_reauth` and can ask for a link) and sets the account's password, signing out its other sessions: an account someone pre-registered with the invitee's address is taken back. Production should still keep email confirmations on.
 - **`/pair`** checks the code and the throttle (`pairing_precheck`, per client address from the platform header, and overall) before any account is made.
-- **Residual:** a device session has a cashier's read rights in its branch (catalog, customers, members' names/phones, its till's shift report). Owner emails that keep failing stay in `private.email_outbox` (no retry job yet).
+- **Residual:** a device session has a cashier's read rights in its branch (catalog, customers, members' names/phones, its till's shift report). Emails that fail are retried by `/api/email/cron` (every 10 min, backoff, 8 tries); what still fails is listed on `/admin/emails`.
 - **Tests:** `supabase/tests/15_staff.test.sql`, `16_owner_invites.test.sql`, `tests/unit/staff.test.ts`, `staff-emails.test.ts`, `tests/e2e/staff.spec.ts`, `owner-invites.spec.ts` (reads mail from Mailpit's API).
 
 ## Billing & super admin (Phase 7, plan: `docs/phase7-plan.md`)
@@ -209,9 +210,15 @@ Before the first production deploy (and when moving to a new Supabase project):
 - [ ] Supabase Auth: email confirmations **on**, custom SMTP configured.
 - [ ] All migrations applied, then `pnpm db:types` committed; `pnpm test:db` green against a fresh local reset.
 - [ ] Supabase Auth: MFA (TOTP) enroll + verify enabled (super admins can't work without it).
-- [ ] `CRON_SECRET` set and an hourly cron calling `POST /api/billing/cron` with `Authorization: Bearer $CRON_SECRET`.
+- [ ] `CRON_SECRET` set (16+ characters, Sensitive). `vercel.json` schedules `/api/billing/cron` hourly and `/api/email/cron` every 10 minutes; Vercel sends `Authorization: Bearer $CRON_SECRET`. A new cron route must be added to `PUBLIC_PATHS` in `src/lib/supabase/proxy.ts`.
+- [ ] Optional Sentry: `SENTRY_DSN` + `NEXT_PUBLIC_SENTRY_DSN` (nothing is sent without them; PII is scrubbed in `src/lib/sentry-scrub.ts`).
+- [ ] Backups: Supabase Pro (daily backups), plus the dump and storage copy in `docs/backup-restore.md`; one restore test recorded there.
 - [ ] `BILLING_MOCK_ENABLED` / `BILLING_MOCK_SECRET` **unset**, and `platform_settings.providers` = `{manual}`.
 - [ ] Payment instructions, VAT rate and seller details filled in `/admin/settings`; real plan prices in `/admin/plans`.
+
+## Deployment
+
+Staging runs on Vercel (project `pos-staging`, branch `deploy-staging`, region `fra1`) and a Supabase project in Frankfurt; URLs, refs, env var names, crons and the redeploy commands are in `docs/staging.md`. Remote auth settings are versioned in `[remotes.staging]` of `supabase/config.toml` and applied with `supabase config push`. Errors go to Sentry only when a DSN is set (`src/instrumentation.ts`, `src/instrumentation-client.ts`). Backups and restore: `docs/backup-restore.md`.
 
 ## Onboarding flow
 
