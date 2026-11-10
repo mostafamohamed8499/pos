@@ -69,5 +69,25 @@ select is((select count(*) from public.audit_log where action = 'platform.email_
            and entity_id = 'e0000000-0000-4000-8000-000000000001' and org_id = :org_a), 1::bigint, 'retry is audited');
 select is((select count(*) from public.claim_pending_emails(10)), 1::bigint, 'the retried email goes out again');
 
+-- A send that crashed every time (8 claims, never marked): still listed for admins, and retryable.
+insert into private.email_outbox (id, org_id, to_user_id, kind, data, attempts) values
+  ('e0000000-0000-4000-8000-000000000003', :org_a, :owner_a, 'owner_added', '{}', 8);
+-- An email being sent right now (claimed) that failed before.
+insert into private.email_outbox (id, org_id, to_user_id, kind, data, attempts, last_error, claimed_until) values
+  ('e0000000-0000-4000-8000-000000000004', :org_a, :owner_a, 'owner_added', '{}', 2, 'smtp', now() + interval '5 minutes');
+
+select tests.login_as(:admin, 'aal2');
+select ok(exists(select 1 from jsonb_array_elements(public.admin_failed_emails()) e
+                 where e ->> 'id' = 'e0000000-0000-4000-8000-000000000003' and (e ->> 'dead')::boolean),
+  'an email that used up its tries without a recorded error is listed');
+select lives_ok($$ select public.admin_retry_email('e0000000-0000-4000-8000-000000000004') $$,
+  'admin retries an email that is being sent');
+select tests.logout();
+
+select ok((select claimed_until > now() and attempts = 0 from private.email_outbox
+           where id = 'e0000000-0000-4000-8000-000000000004'), 'a retry keeps the running send''s claim');
+select is((select count(*) from public.claim_pending_emails(10) where id = 'e0000000-0000-4000-8000-000000000004'),
+  0::bigint, 'so it is not sent twice');
+
 select * from finish();
 rollback;
