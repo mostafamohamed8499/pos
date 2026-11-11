@@ -16,10 +16,15 @@ async function run(request: NextRequest) {
   }
   let sent = 0;
   // Drain what the tick (and earlier failures) queued, a page at a time.
-  for (let i = 0; i < 10; i++) {
-    const n = await deliverPendingEmails(50);
-    sent += n;
-    if (n === 0) break;
+  try {
+    for (let i = 0; i < 10; i++) {
+      const n = await deliverPendingEmails(20);
+      sent += n;
+      if (n === 0) break;
+    }
+  } catch (e) {
+    // The tick is done; what was not sent stays queued for /api/email/cron.
+    console.error("billing emails", e instanceof Error ? e.message : e);
   }
   return NextResponse.json({ ok: true, tick: data, sent });
 }

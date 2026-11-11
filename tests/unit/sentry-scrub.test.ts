@@ -42,3 +42,12 @@ describe("scrubBreadcrumb", () => {
     expect(c.data?.url).toBe(`https://db.example/rest/v1/x?email=${REDACTED}`);
   });
 });
+
+describe("tokens in free text", () => {
+  it("redacts JWTs and API keys inside messages", async () => {
+    const { scrubString, REDACTED } = await import("@/lib/sentry-scrub");
+    const out = scrubString("fetch failed with eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.abc_DEF-123 and sb_secret_abcdefghijklmnop then re_abcdefghijkl123");
+    expect(out).not.toMatch(/eyJ|sb_secret_a|re_abc/);
+    expect(out).toContain(REDACTED);
+  });
+});

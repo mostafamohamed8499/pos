@@ -8,12 +8,14 @@ const siteUrl = () => process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000
 
 /**
  * Sends what the database queued (private.email_outbox, written in the same transaction as the change
- * it reports). An email that fails stays queued (up to 5 tries) and goes with the next delivery: after
- * the next owner change or billing action, or the hourly /api/billing/cron.
+ * it reports). An email that fails stays queued and is retried with backoff (8 tries): by /api/email/cron
+ * every 10 minutes, the hourly /api/billing/cron, or the next owner change or billing action. A database
+ * error is thrown, so the cron answers 500 and the error is reported instead of reading as "nothing to send".
  */
 export async function deliverPendingEmails(limit = 20): Promise<number> {
   const admin = createAdminClient();
-  const { data } = await admin.rpc("claim_pending_emails", { p_limit: limit });
+  const { data, error } = await admin.rpc("claim_pending_emails", { p_limit: limit });
+  if (error) throw new Error(`claim_pending_emails: ${error.code ?? ""} ${error.message}`);
   let sent = 0;
   for (const e of data ?? []) {
     const email = isBillingEmailKind(e.kind)
@@ -32,7 +34,9 @@ export async function deliverPendingEmails(limit = 20): Promise<number> {
         })();
     const ok = await sendEmail(email);
     if (ok) sent++;
-    await admin.rpc("mark_email_sent", { p_id: e.id, p_error: ok ? undefined : "smtp" });
+    const marked = await admin.rpc("mark_email_sent", { p_id: e.id, p_error: ok ? undefined : "smtp" });
+    // Not marked: the row would go out again after its lease. Stop and report rather than keep sending.
+    if (marked.error) throw new Error(`mark_email_sent: ${marked.error.code ?? ""} ${marked.error.message}`);
   }
   return sent;
 }

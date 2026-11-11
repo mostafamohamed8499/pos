@@ -10,6 +10,9 @@ const PHONE = /(?:\+|00)?20[\s-]?\d{2,3}[\s-]?\d{3,4}[\s-]?\d{3,4}|\b0\d{1,2}[\s
 const DIGITS = /(?<![0-9a-fA-F-])\d{6,}(?![0-9a-fA-F-])/g;
 const SECRET_PATH = /\/(invite|pair|auth\/confirm)\/[^/?#\s"']+/g;
 const QUERY = /([?&#])([^=&#\s"']+)=([^&#\s"']*)/g;
+// Tokens that may sit in an error message: JWTs, Supabase keys, Resend keys.
+const JWT = /eyJ[\w-]+\.[\w-]+\.[\w-]+/g;
+const API_KEY = /\b(?:sb_(?:secret|publishable)_|re_)[\w-]{10,}/g;
 
 export const REDACTED = "[redacted]";
 
@@ -17,13 +20,15 @@ export function scrubString(value: string): string {
   return value
     .replace(SECRET_PATH, (_m, p: string) => `/${p}/${REDACTED}`)
     .replace(QUERY, (_m, sep: string, key: string) => `${sep}${key}=${REDACTED}`)
+    .replace(JWT, REDACTED)
+    .replace(API_KEY, REDACTED)
     .replace(EMAIL, REDACTED)
     .replace(PHONE, REDACTED)
     .replace(DIGITS, REDACTED);
 }
 
 // Keys whose values are dropped wherever they appear (never Sentry's own keys like name/version/type).
-const DROP_KEYS = /^(authorization|cookie|set-cookie|x-supabase-auth|apikey|password|p_pin|pin|pin_hash|secret|token|access_token|refresh_token|proof|wrapped|email|to_email|phone)$/i;
+const DROP_KEYS = /^(authorization|cookie|set-cookie|x-supabase-auth|apikey|password|p_pin|p_current_pin|p_new_pin|pin|pin_hash|pairing_code|p_code|secret|token|access_token|refresh_token|proof|wrapped|email|to_email|phone)$/i;
 
 /** Deep copy with every string scrubbed and sensitive keys dropped (depth-limited). */
 export function scrubValue(value: unknown, depth = 0): unknown {
