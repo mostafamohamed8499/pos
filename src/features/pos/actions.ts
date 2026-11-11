@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ACTIVE_STORE_COOKIE, requireAppContext, requireEditor } from "@/lib/auth";
 import { fail, ok, type ActionResult } from "@/lib/action-result";
 import { normalizeNumberInput } from "@/lib/numbers";
+import { printSettingsSchema } from "@/lib/print-settings";
 import { isValidScaleFormat } from "@/lib/scale-barcode";
 import { createClient } from "@/lib/supabase/server";
 import { POS_REGISTER_COOKIE } from "./queries";
@@ -110,6 +111,20 @@ export async function setDayCutoff(input: { hour: number }): Promise<ActionResul
   if (error) return fail(error);
   revalidatePath("/settings/pos");
   revalidatePath("/reports", "layout");
+  return ok();
+}
+
+/** Owner/manager: a register's printer settings (paper, cutter, copies, drawer, logo, footer). The till gets them at its next pull. */
+export async function saveRegisterPrintSettings(registerId: string, input: unknown): Promise<ActionResult> {
+  await requireEditor();
+  const id = z.uuid().safeParse(registerId);
+  const settings = printSettingsSchema.safeParse(input);
+  if (!id.success || !settings.success) return { ok: false, error: "validation" };
+  const supabase = await createClient();
+  // The RPC checks the caller's branch and validates again.
+  const { error } = await supabase.rpc("set_register_print_settings", { p_register_id: id.data, p_settings: settings.data });
+  if (error) return error.hint === "invalid_print_settings" ? { ok: false, error: "validation" } : fail(error);
+  revalidatePath("/settings/registers");
   return ok();
 }
 

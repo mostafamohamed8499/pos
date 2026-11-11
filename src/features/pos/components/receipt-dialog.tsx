@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import type { Locale } from "@/i18n/config";
 import { formatEgp } from "@/lib/money";
 import type { ReceiptData } from "../receipt/receipt-data";
-import { ReceiptView } from "../receipt/receipt-view";
+import { PrintView } from "../receipt/doc-view";
 
 /** Shows a receipt on screen (after a sale, or a reprint) with a print button. */
 export function ReceiptDialog({
@@ -36,7 +36,7 @@ export function ReceiptDialog({
             </DialogHeader>
             {changeDue ? <ChangeBanner amount={changeDue} /> : null}
             <div className="rounded-lg border bg-white py-2 shadow-inner">
-              <ReceiptView data={receipt} />
+              <PrintView job={receipt} />
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => onPrint(receipt)}>

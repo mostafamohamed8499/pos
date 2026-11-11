@@ -107,7 +107,7 @@ export type PullAnswer = {
     id: string; name: string; code: string; phone: string | null; address: string | null; receipt_header: string | null;
     receipt_footer: string | null; scale_barcode: unknown; is_active: boolean;
   };
-  register: { id: string; name: string; code: string; is_active: boolean };
+  register: { id: string; name: string; code: string; is_active: boolean; /** pos_sync_pull v5. */ print_settings?: unknown };
   last_seq: number;
   shift: {
     id: string; opened_at: string; opened_by_name: string | null; cashier_member_id: string | null; opening_cash: number;
@@ -186,6 +186,17 @@ export const transport = {
 
   reportFailure: (payload: Record<string, unknown>, hint: string | null, detail: string | null, kind = "sale") =>
     rpc<null>("report_sync_failure", { p_payload: payload as Json, p_hint: hint, p_detail: detail, p_kind: kind }),
+
+  /** The register's receipt logo (read from its own row: the pull only carries the logo's md5). */
+  async printLogo(registerId: string): Promise<Outcome<string | null>> {
+    try {
+      const res = await client().from("registers").select("logo:print_settings->>logo").eq("id", registerId).maybeSingle();
+      if (res.error) return classify(res.error, res.status);
+      return { ok: true, data: (res.data as { logo: string | null } | null)?.logo ?? null };
+    } catch {
+      return { ok: false, kind: "network", hint: null, detail: null };
+    }
+  },
 
   pull: (registerId: string, since: string, upper: string | null, after: Record<string, unknown> | null) =>
     rpc<PullAnswer>("pos_sync_pull", { p_register_id: registerId, p_since: since, p_upper: upper, p_after: after as Json, p_limit: 1000 }),

@@ -24,7 +24,10 @@ export type MetaKey =
   /** When a pull last changed catalog or stock rows (the sell screen reloads its grid). */
   | "catalogChangedAt"
   /** Non-extractable HMAC key that binds till keys to this browser (devicePepper). */
-  | "pepper";
+  | "pepper"
+  /** The register's receipt logo (data URL) and the md5 the server gave for it (pos_sync_pull v5). */
+  | "printLogo"
+  | "printLogoMd5";
 
 export type MetaRow = { key: MetaKey; value: unknown };
 
@@ -56,7 +59,8 @@ export type RegisterConfig = {
     scaleFormat: unknown;
     isActive: boolean;
   };
-  register: { id: string; name: string; code: string; isActive: boolean };
+  /** `printSettings`: registers.print_settings as pulled, without the logo (meta "printLogo"). */
+  register: { id: string; name: string; code: string; isActive: boolean; printSettings?: unknown };
   /** The open shift: from the server, or opened on this device and not synced yet (`pending`). */
   shift: {
     id: string;
@@ -305,6 +309,18 @@ export type ClosedShiftRow = {
   server?: { expected: number; variance: number; status: string } | null;
 };
 
+/** A printout the printer didn't take (off, unplugged, out of paper): kept until printed or dismissed. */
+export type PrintJobRow = {
+  id: string;
+  job: import("../receipt/doc").PrintJob;
+  kind: import("../receipt/doc").PrintJobKind;
+  /** Receipt / report number shown in the queue. */
+  label: string;
+  copies: number;
+  reason: import("../receipt/usb-transport").PrintFailure;
+  createdAt: string;
+};
+
 export class PosDb extends Dexie {
   meta!: Table<MetaRow, MetaKey>;
   config!: Table<RegisterConfig, "register">;
@@ -328,6 +344,7 @@ export class PosDb extends Dexie {
   attachments!: Table<AttachmentRow, string>;
   events!: Table<EventRow, string>;
   closedShifts!: Table<ClosedShiftRow, string>;
+  printJobs!: Table<PrintJobRow, string>;
 
   constructor(name: string) {
     super(name);
@@ -359,6 +376,8 @@ export class PosDb extends Dexie {
     });
     // Sales of a shift are found by its id (a shift opened offline gets the server's open time later).
     this.version(4).stores({ sales: "clientUuid, createdAt, syncStatus, shiftId" });
+    // The reprint queue: printouts a thermal printer failed to take.
+    this.version(5).stores({ printJobs: "id, createdAt" });
   }
 }
 

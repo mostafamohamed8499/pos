@@ -8,7 +8,7 @@ import { CloudOffIcon, MonitorSmartphoneIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { bootTill, requestPersistence, type BootResult } from "../offline/boot";
-import { deviceId as getDeviceId, posDb, type MemberRow, type TillKeyRow } from "../offline/db";
+import { deviceId as getDeviceId, getMeta, posDb, type MemberRow, type TillKeyRow } from "../offline/db";
 import { useLive } from "../offline/hooks";
 import { forgetKeys, unlockedKey } from "../offline/identity";
 import { queueOpenShift } from "../offline/outbox";
@@ -17,8 +17,10 @@ import { TillContext, type Till } from "../offline/till-context";
 import { transport } from "../offline/transport";
 import type { PosContext } from "../types";
 import { loadAutoPrint } from "../parked";
-import { useBrowserPrinter } from "../receipt/printer";
-import type { ShiftReportData } from "../receipt/shift-report-view";
+import { parsePrintSettings } from "@/lib/print-settings";
+import { PrintSettingsContext } from "../receipt/doc-view";
+import { usePrinting } from "../receipt/printer";
+import type { ShiftReportData } from "../receipt/doc";
 import { CloseShiftDialog } from "./close-shift-dialog";
 import { LockScreen } from "./lock-screen";
 import { SellScreen } from "./sell-screen";
@@ -46,7 +48,6 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
   const [, setUnlocks] = useState(0);
   const [zReport, setZReport] = useState<ShiftReportData | null>(null);
   const [handover, setHandover] = useState(false);
-  const { printer, element: printElement } = useBrowserPrinter();
   // The drawer just closed here (a handover): the next one usually opens with its count.
   const lastClosed = useLive(
     async () => {
@@ -85,6 +86,17 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
   useEffect(() => () => forgetKeys(), []);
 
   const config = useLive(() => db.config.get("register"), [db], undefined);
+  // The register's printer settings come with the pull (defaults until the first one).
+  const rawPrintSettings = config?.register.printSettings;
+  const printLogo = useLive(() => getMeta<string | null>(db, "printLogo"), [db], undefined);
+  // Compared by content: every pull rewrites the config row with an equal copy.
+  const printSettingsKey = JSON.stringify(rawPrintSettings ?? null);
+  const printSettings = useMemo(
+    () => parsePrintSettings({ ...(JSON.parse(printSettingsKey) as Record<string, unknown> | null), logo: printLogo ?? null }),
+    [printSettingsKey, printLogo],
+  );
+  const { printing, element: printElement } = usePrinting({ db, registerId, settings: printSettings });
+  const printer = printing.manager;
   const loadedMembers = useLive<MemberRow[] | undefined>(() => db.members.toArray(), [db], undefined);
   const tillKeys = useLive(() => db.tillKeys.toArray(), [db], [] as TillKeyRow[]);
   // Owners/managers sign with the key enrolled on this till (their own keys are never pulled).
@@ -220,6 +232,7 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
     isDevice: session.isDevice ?? false,
     actor: { memberId: actor.memberId, userId: actor.userId, name: actor.name, role: actor.role },
     lock,
+    printing,
     onShiftClosed,
   };
   const zDialog = (
@@ -232,6 +245,7 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
   if (!config.shift) {
     return (
       <TillContext.Provider value={till}>
+      <PrintSettingsContext.Provider value={printSettings}>
         <OpenShiftCard
           registerName={config.register.name}
           storeName={config.store.name}
@@ -239,9 +253,12 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
           onOpen={async (openingCash) => {
             await queueOpenShift(db, registerId, openingCash, actor, sessionMemberId);
             engine.kick();
+            // The opening float goes into the drawer now.
+            void printer.openDrawer();
           }}
         />
         {zDialog}
+      </PrintSettingsContext.Provider>
       </TillContext.Provider>
     );
   }
@@ -253,6 +270,7 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
     const ownerName = members.find((m) => m.memberId === drawerOwner)?.name ?? config.shift.openedByName;
     return (
       <TillContext.Provider value={till}>
+      <PrintSettingsContext.Provider value={printSettings}>
         <Message
           icon={<MonitorSmartphoneIcon className="size-5" />}
           title={t("handoverTitle", { name: ownerName ?? "—" })}
@@ -279,6 +297,7 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
           }
         />
         {zDialog}
+      </PrintSettingsContext.Provider>
       </TillContext.Provider>
     );
   }
@@ -312,10 +331,12 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
 
   return (
     <TillContext.Provider value={till}>
+      <PrintSettingsContext.Provider value={printSettings}>
       {/* Remount on seller or shift change: the open cart belongs to the member selling. */}
       <SellScreen key={`${actor.memberId}:${config.shift.id}`} pos={pos} />
       {zDialog}
-    </TillContext.Provider>
+    </PrintSettingsContext.Provider>
+      </TillContext.Provider>
   );
 }
 

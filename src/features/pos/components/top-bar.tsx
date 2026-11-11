@@ -7,7 +7,6 @@ import {
   BanknoteIcon,
   KeyboardIcon,
   LockIcon,
-  PrinterIcon,
   ReceiptTextIcon,
   SettingsIcon,
   Undo2Icon,
@@ -27,6 +26,7 @@ import { SignOutButton } from "@/components/layout/sign-out-button";
 import type { Locale } from "@/i18n/config";
 import { formatDateTime } from "@/lib/format";
 import type { PosContext } from "../types";
+import { PrinterIndicator } from "./printer-sheet";
 import { SyncIndicator } from "./sync-status";
 
 export function PosTopBar({
@@ -36,6 +36,7 @@ export function PosTopBar({
   autoPrint,
   onAutoPrint,
   onSync,
+  onPrinter,
   onLock,
   onReturn,
   onCash,
@@ -58,6 +59,8 @@ export function PosTopBar({
   onAutoPrint: (value: boolean) => void;
   /** Opens the sync panel (also from the sign-out warning). */
   onSync: () => void;
+  /** Opens the printer panel (connect, test page, printouts that failed). */
+  onPrinter: () => void;
   /** Locks the till for the next member (PIN). */
   onLock: () => void;
 }) {
@@ -88,8 +91,8 @@ export function PosTopBar({
         <LockIcon />
         <span className="max-lg:sr-only">{t("lock.switchUser", { name: pos.user.name ?? "" })}</span>
       </Button>
+      <PrinterIndicator onOpen={onPrinter} />
       <label className="flex items-center gap-1.5 text-sm max-sm:hidden">
-        <PrinterIcon className="size-4 text-muted-foreground" />
         <span className="max-lg:sr-only">{t("autoPrint")}</span>
         <Switch checked={autoPrint} onCheckedChange={onAutoPrint} aria-label={t("autoPrint")} />
       </label>

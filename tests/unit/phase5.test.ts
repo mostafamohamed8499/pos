@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CODE128_PATTERNS, code128Encodable, code128Widths } from "@/lib/code128";
+import { CODE128_PATTERNS, code128Encodable, code128Values, code128Widths } from "@/lib/code128";
 import { canApprove, maxDiscountBp, permissionFor, type RolePermissions } from "@/lib/permissions";
 import { allocateRefund, refundLine, returnable } from "@/lib/refund";
 import { breakdownDigest, cashVariance, compactBreakdown, countedCash, expectedCash, varianceNeedsApproval } from "@/lib/shift-math";
@@ -139,7 +139,14 @@ describe("Code 128 receipt barcode", () => {
   });
   it("encodes start B + data + check + stop", () => {
     const w = code128Widths("MAIN-R1-000123");
-    expect(w.reduce((a, b) => a + b, 0)).toBe(11 * (1 + 14 + 1) + 13);
+    // Start B, "MAIN-R1-" (8), switch to set C, 00 01 23 (3), check; then the stop symbol.
+    expect(w.reduce((a, b) => a + b, 0)).toBe(11 * (1 + 8 + 1 + 3 + 1) + 13);
+    expect(code128Values("MAIN-R1-000123").slice(-4)).toEqual([99, 0, 1, 23]);
+    // An odd run keeps its first digit in set B; a short run or one in the middle stays in B.
+    expect(code128Values("R-12345")).toEqual([50, 13, 17, 99, 23, 45]);
+    expect(code128Values("A123B")).toEqual([33, 17, 18, 19, 34]);
+    // A long run in the middle switches to C and back (100 = Code B).
+    expect(code128Values("A123456/2")).toEqual([33, 99, 12, 34, 56, 100, 15, 18]);
     expect(w.slice(0, 6).join("")).toBe("211214");
     expect(code128Encodable("مرتجع")).toBe(false);
   });
