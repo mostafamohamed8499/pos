@@ -274,6 +274,13 @@ describe("raster layout", () => {
     expect(long.height).toBeGreaterThan(one.height);
   });
 
+  it("a typical receipt number gets bars of at least 2 dots on 58 mm (1-dot bars scan badly)", () => {
+    const bars = (width: 58 | 80) =>
+      layout({ width, dir: "ltr", blocks: [{ type: "barcode", value: "MAADI-R1-000123" }] }, measure, "sans").ops.filter((o) => o.kind === "rect");
+    expect(Math.min(...bars(58).map((b) => (b.kind === "rect" ? b.w : 0)))).toBe(2);
+    expect(Math.min(...bars(80).map((b) => (b.kind === "rect" ? b.w : 0)))).toBe(3);
+  });
+
   it("barcode bars are whole dots and fit both paper widths", () => {
     for (const width of [80, 58] as const) {
       const plan = layout({ width, dir: "ltr", blocks: [{ type: "barcode", value: "MAADI-R1-000123" }] }, measure, "sans");
@@ -380,7 +387,7 @@ describe("print manager", () => {
     const [row] = await db.printJobs.toArray();
     expect(row).toMatchObject({ kind: "sale", label: "MAADI-R1-000123", reason: "not_connected", copies: 1 });
     expect(events.map((e) => e.type)).toEqual(["drawer_failed", "print_failed"]);
-    expect(events[1]).toMatchObject({ queued: 1 });
+    expect(events[1]).toMatchObject({ queued: 1, kind: "sale" });
 
     // Still off: the job stays, with the newer reason.
     printer.failWith = "timeout";
@@ -402,12 +409,31 @@ describe("print manager", () => {
     expect((await db.printJobs.toArray())[0].reason).toBe("paper_out");
   });
 
-  it("paper running out during the receipt queues it too", async () => {
+  it("a receipt the printer accepted is never re-queued by a later status (it would print twice)", async () => {
     let asked = 0;
     printer.status = async () => (asked++ === 0 ? null : "paper_out");
     await manager.print(SALE);
     expect(printer.writes).toHaveLength(1);
-    expect((await db.printJobs.toArray())[0].reason).toBe("paper_out");
+    expect(await db.printJobs.count()).toBe(0);
+  });
+
+  it("a printer that hangs forever: the job is queued by the watchdog and later jobs still run", async () => {
+    manager.configure({ jobTimeoutMs: 30 });
+    const real = printer.write.bind(printer);
+    let hang = true;
+    printer.write = (data) => (hang ? new Promise<void>(() => {}) : real(data));
+    await manager.print(SALE, { drawer: true });
+    expect((await db.printJobs.toArray()).map((r) => r.reason)).toEqual(["timeout"]);
+    expect(events.map((e) => e.type)).toEqual(["drawer_failed", "print_failed"]);
+    // Status that never answers is bounded the same way.
+    printer.status = () => new Promise(() => {});
+    await manager.print({ ...SALE, receiptNumber: "MAADI-R1-000124" });
+    expect(await db.printJobs.count()).toBe(2);
+    // The printer recovers: the queue drains and the drawer works.
+    hang = false;
+    printer.status = async () => "unknown";
+    expect(await manager.retryAll()).toBe(2);
+    expect(await manager.openDrawer()).toBe("opened");
   });
 
   it("a receipt that can't be drawn is queued, not thrown", async () => {

@@ -133,8 +133,9 @@ export function layout(doc: PrintDoc, measure: Measure, family: string, images: 
       case "barcode": {
         const widths = code128Widths(b.value);
         const modules = widths.reduce((a, w) => a + w, 0);
-        // Whole dots per module (crisp bars), with a 10-module quiet zone each side.
-        const unit = Math.max(1, Math.min(3, Math.floor(inner / (modules + 20))));
+        // Whole dots per module (crisp bars), as wide as fits: 1-dot bars (0.125 mm) scan badly.
+        // The paper's own unprinted margins (4–5 mm each side) are the quiet zone.
+        const unit = Math.max(1, Math.min(3, Math.floor(inner / modules)));
         const h = 12 * DOTS_PER_MM;
         let x = Math.round((width - modules * unit) / 2);
         widths.forEach((w, i) => {

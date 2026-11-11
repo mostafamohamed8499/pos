@@ -77,7 +77,8 @@ end;
 $$;
 
 -- ===========================================================================
--- pos_sync_pull v5: v4 + the register's printer settings.
+-- pos_sync_pull v5: v4 + the register's printer settings. The logo (up to ~44 KB) is not sent with
+-- every pull: the till gets its md5 and reads the logo from its register row only when that changes.
 -- ===========================================================================
 alter function public.pos_sync_pull(uuid, text, text, jsonb, integer) set schema private;
 alter function private.pos_sync_pull(uuid, text, text, jsonb, integer) rename to pos_sync_pull_v4;
@@ -95,7 +96,8 @@ declare
   v_result jsonb := private.pos_sync_pull_v4(p_register_id, p_since, p_upper, p_after, p_limit);
 begin
   return jsonb_set(v_result, '{register,print_settings}',
-    coalesce((select r.print_settings from public.registers r where r.id = p_register_id), '{}'::jsonb));
+    coalesce((select (r.print_settings - 'logo') || jsonb_build_object('logo_md5', md5(r.print_settings ->> 'logo'))
+              from public.registers r where r.id = p_register_id), '{}'::jsonb));
 end;
 $$;
 

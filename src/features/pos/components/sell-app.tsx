@@ -8,7 +8,7 @@ import { CloudOffIcon, MonitorSmartphoneIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { bootTill, requestPersistence, type BootResult } from "../offline/boot";
-import { deviceId as getDeviceId, posDb, type MemberRow, type TillKeyRow } from "../offline/db";
+import { deviceId as getDeviceId, getMeta, posDb, type MemberRow, type TillKeyRow } from "../offline/db";
 import { useLive } from "../offline/hooks";
 import { forgetKeys, unlockedKey } from "../offline/identity";
 import { queueOpenShift } from "../offline/outbox";
@@ -88,7 +88,13 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
   const config = useLive(() => db.config.get("register"), [db], undefined);
   // The register's printer settings come with the pull (defaults until the first one).
   const rawPrintSettings = config?.register.printSettings;
-  const printSettings = useMemo(() => parsePrintSettings(rawPrintSettings), [rawPrintSettings]);
+  const printLogo = useLive(() => getMeta<string | null>(db, "printLogo"), [db], undefined);
+  // Compared by content: every pull rewrites the config row with an equal copy.
+  const printSettingsKey = JSON.stringify(rawPrintSettings ?? null);
+  const printSettings = useMemo(
+    () => parsePrintSettings({ ...(JSON.parse(printSettingsKey) as Record<string, unknown> | null), logo: printLogo ?? null }),
+    [printSettingsKey, printLogo],
+  );
   const { printing, element: printElement } = usePrinting({ db, registerId, settings: printSettings });
   const printer = printing.manager;
   const loadedMembers = useLive<MemberRow[] | undefined>(() => db.members.toArray(), [db], undefined);
@@ -271,13 +277,7 @@ export function SellApp({ registerId, session }: { registerId: string; session: 
           description={t("handoverDescription", { name: ownerName ?? "—" })}
           action={
             <div className="flex flex-col gap-2">
-              <Button
-                onClick={() => {
-                  setHandover(true);
-                  // The drawer is counted next.
-                  void printer.openDrawer();
-                }}
-              >{t("handoverCount")}</Button>
+              <Button onClick={() => setHandover(true)}>{t("handoverCount")}</Button>
               <Button variant="outline" onClick={lock}>
                 {t("handoverSwitch", { name: ownerName ?? "—" })}
               </Button>

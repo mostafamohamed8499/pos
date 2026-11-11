@@ -279,8 +279,10 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     try {
       await queueEvent(db, { config, deviceId: till.deviceId, actor, sessionMemberId, kind, amount, approval, ...extra });
       engine.kick();
+      return true;
     } catch {
       toast.error(tErrors("storage_failed"));
+      return false;
     }
   }
 
@@ -336,12 +338,11 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     const clientUuid = crypto.randomUUID();
     const approval = await permit("no_sale", 0, clientUuid, t("voids.noSaleDescription"));
     if (approval === false) return;
-    // Logged first: a drawer that fails to open (printer off) must not lose the record.
-    const kick = printer.openDrawer();
-    await logEvent("no_sale", 0, approval, { clientUuid });
-    const opened = await kick;
+    // Logged first, and only then opened: no record, no drawer.
+    if (!(await logEvent("no_sale", 0, approval, { clientUuid }))) return;
+    const opened = await printer.openDrawer();
     if (opened === "opened") toast.success(t("voids.noSaleLogged"));
-    else toast.warning(t("voids.noSaleLogged"), { description: t("printer.drawerUseKey") });
+    else toast.warning(t("printer.noSaleRecorded"), { description: t("printer.drawerUseKey") });
   }
 
   async function showXReport() {
@@ -663,11 +664,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
         onCash={() => setDialog("cash")}
         onNoSale={() => void noSale()}
         onXReport={() => void showXReport()}
-        onCloseShift={() => {
-          setDialog("closeShift");
-          // The drawer is counted next.
-          void printer.openDrawer();
-        }}
+        onCloseShift={() => setDialog("closeShift")}
         onPrinter={() => setDialog("printer")}
         onHelp={() => setDialog("help")}
         autoPrint={autoPrint}

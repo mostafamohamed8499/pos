@@ -39,6 +39,7 @@ const CHUNK = 8192;
 const WRITE_TIMEOUT_MS = 8000;
 const STATUS_TIMEOUT_MS = 400;
 const OPEN_TIMEOUT_MS = 5000;
+const CLOSE_TIMEOUT_MS = 2000;
 const PRINTER_CLASS = 7;
 
 function timeout<T>(promise: Promise<T>, ms: number): Promise<T | "timeout"> {
@@ -69,6 +70,7 @@ export class UsbPrinter implements PrinterTransport {
   /** Set to false for the session once a status query goes unanswered (many clones never answer). */
   private statusWorks = true;
   private listeners = new Set<() => void>();
+  private opening: Promise<void> | null = null;
   private remembered: Remembered | null;
 
   constructor(private storageKey: string) {
@@ -193,9 +195,22 @@ export class UsbPrinter implements PrinterTransport {
     this.changed();
   }
 
-  private async open(device: USBDevice) {
+  /** One open at a time: a second attempt (boot reconnect + the first print, a replug) waits for the first. */
+  private open(device: USBDevice): Promise<void> {
+    if (!this.opening) {
+      this.opening = this.doOpen(device).finally(() => {
+        this.opening = null;
+      });
+    }
+    return this.opening;
+  }
+
+  private async doOpen(device: USBDevice) {
+    if (this.opened && this.device === device) return;
     if ((await timeout(device.open(), OPEN_TIMEOUT_MS)) === "timeout") throw new PrintError("not_connected");
-    if (device.configuration === null) await device.selectConfiguration(1);
+    if (device.configuration === null && (await timeout(device.selectConfiguration(1), OPEN_TIMEOUT_MS)) === "timeout") {
+      throw new PrintError("not_connected");
+    }
     // The first interface with a bulk OUT endpoint, printer-class interfaces first.
     const candidates = (device.configuration?.interfaces ?? []).flatMap((iface) =>
       iface.alternates.map((alt) => ({ iface, alt, out: alt.endpoints.find((e) => e.direction === "out" && e.type === "bulk") })),
@@ -228,10 +243,16 @@ export class UsbPrinter implements PrinterTransport {
     this.device = null;
     this.opened = false;
     try {
-      await device?.close();
+      // Bounded: a close can wait on transfers a frozen printer never finishes.
+      if (device) await timeout(device.close(), CLOSE_TIMEOUT_MS);
     } catch {
       // Already gone.
     }
+  }
+
+  /** Stops talking to the printer (the choice is kept): when the till leaves this register. */
+  async release() {
+    await this.close();
   }
 
   private async drop() {
@@ -267,7 +288,11 @@ export class UsbPrinter implements PrinterTransport {
   private async ask(n: 2 | 4): Promise<number | null> {
     const device = this.device;
     if (!device || this.inEndpoint === null) return null;
-    await device.transferOut(this.outEndpoint, new Uint8Array(statusQuery(n)));
+    // Bounded too: a printer whose buffer is full never takes the query.
+    if ((await timeout(device.transferOut(this.outEndpoint, new Uint8Array(statusQuery(n))), STATUS_TIMEOUT_MS)) === "timeout") {
+      this.statusWorks = false;
+      return null;
+    }
     const answer = await timeout(device.transferIn(this.inEndpoint, 8), STATUS_TIMEOUT_MS);
     if (answer === "timeout") {
       // The read is still pending and would swallow a later answer: stop asking this printer.

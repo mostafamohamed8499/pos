@@ -42,7 +42,7 @@ Today four React views each hold their own layout. A raster renderer would dupli
 
 ### 6. Cash drawer
 - `openDrawer()` sends the kick as its own small transfer, before the receipt raster, and independent of the auto-print toggle.
-- Triggers: a sale with a cash tender, a return or exchange that pays cash back, a cash movement, and no-sale. I also plan to open it when a shift is opened and when a close count starts, since the cashier needs the drawer for both; say if you'd rather not.
+- Triggers: a sale with a cash tender, a return or exchange that pays cash back, a cash movement, and no-sale. Also when a shift is opened. (Review change: not when a close count starts or on a handover count, because those dialogs can be cancelled and the drawer would open with no record. The cashier uses the key or a logged no-sale.)
 - No-sale: the event is logged **first**, then the kick is sent (today a throwing kick would skip the log, `sell-screen.tsx:338`). If the kick fails the event still stands and the cashier is told to use the key. (Built without the planned `detail.drawer` field: the event is signed and queued before the kick's result is known.) "Test drawer" in the printer sheet goes through the same logged no-sale flow.
 - In browser mode there is no kick; the toast says so.
 

@@ -24,7 +24,10 @@ export type MetaKey =
   /** When a pull last changed catalog or stock rows (the sell screen reloads its grid). */
   | "catalogChangedAt"
   /** Non-extractable HMAC key that binds till keys to this browser (devicePepper). */
-  | "pepper";
+  | "pepper"
+  /** The register's receipt logo (data URL) and the md5 the server gave for it (pos_sync_pull v5). */
+  | "printLogo"
+  | "printLogoMd5";
 
 export type MetaRow = { key: MetaKey; value: unknown };
 
@@ -56,7 +59,7 @@ export type RegisterConfig = {
     scaleFormat: unknown;
     isActive: boolean;
   };
-  /** `printSettings`: registers.print_settings as pulled (parsePrintSettings fills the defaults). */
+  /** `printSettings`: registers.print_settings as pulled, without the logo (meta "printLogo"). */
   register: { id: string; name: string; code: string; isActive: boolean; printSettings?: unknown };
   /** The open shift: from the server, or opened on this device and not synced yet (`pending`). */
   shift: {

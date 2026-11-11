@@ -1,7 +1,7 @@
 import { concat, drawerKick, init, receiptBytes, type Bitmap } from "@/lib/escpos";
 import type { PrintSettings } from "@/lib/print-settings";
 import type { PosDb, PrintJobRow } from "../offline/db";
-import { jobKind, jobLabel, type PrintJob } from "./doc";
+import { jobKind, jobLabel, type PrintJob, type PrintJobKind } from "./doc";
 import { PrintError, type PrinterTransport, type PrintFailure } from "./usb-transport";
 
 /**
@@ -15,7 +15,7 @@ import { PrintError, type PrinterTransport, type PrintFailure } from "./usb-tran
 export type DrawerResult = "opened" | "failed" | "none";
 
 export type PrintEvent =
-  | { type: "print_failed"; reason: PrintFailure; label: string; queued: number }
+  | { type: "print_failed"; reason: PrintFailure; label: string; kind: PrintJobKind; queued: number }
   | { type: "drawer_failed"; reason: PrintFailure }
   | { type: "printed"; label: string };
 
@@ -43,7 +43,11 @@ export type PrintManagerDeps = {
   onEvent?: (event: PrintEvent) => void;
   now?: () => Date;
   uuid?: () => string;
+  jobTimeoutMs?: number;
 };
+
+/** Longest one job (all copies) or one drawer kick may take before it counts as failed. */
+export const JOB_TIMEOUT_MS = 45_000;
 
 /** Queued printouts older than this are dropped (the sale itself is in the receipts list for 30 days). */
 export const PRINT_QUEUE_DAYS = 7;
@@ -69,8 +73,29 @@ export class PrintManager implements ReceiptPrinter {
 
   private serial<T>(work: () => Promise<T>): Promise<T> {
     const run = this.chain.then(work, work);
-    this.chain = run.catch(() => {});
+    // The next job never waits for this one longer than the watchdog: a printer that hangs in a
+    // way no timeout below catches must not freeze every later receipt and drawer kick.
+    const ms = this.deps.jobTimeoutMs ?? JOB_TIMEOUT_MS;
+    this.chain = Promise.race([run.catch(() => {}), new Promise((resolve) => setTimeout(resolve, ms))]);
     return run;
+  }
+
+  /** `work`, or a PrintError("timeout") after the watchdog (the work itself is abandoned, not cancelled). */
+  private bounded<T>(work: Promise<T>): Promise<T> {
+    const ms = this.deps.jobTimeoutMs ?? JOB_TIMEOUT_MS;
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new PrintError("timeout")), ms);
+      work.then(
+        (v) => {
+          clearTimeout(timer);
+          resolve(v);
+        },
+        (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      );
+    });
   }
 
   private copiesFor(job: PrintJob) {
@@ -79,7 +104,11 @@ export class PrintManager implements ReceiptPrinter {
   }
 
   /** Sends one job to the printer; throws PrintError when it did not (certainly) print. */
-  private async send(job: PrintJob, copies: number) {
+  private send(job: PrintJob, copies: number) {
+    return this.bounded(this.sendNow(job, copies));
+  }
+
+  private async sendNow(job: PrintJob, copies: number) {
     const { transport, settings } = this.deps;
     const before = await this.safeStatus();
     if (before && before !== "unknown") throw new PrintError(before);
@@ -91,9 +120,8 @@ export class PrintManager implements ReceiptPrinter {
     }
     const bytes = receiptBytes(bitmap, settings().autoCut);
     for (let i = 0; i < copies; i++) await transport.write(bytes);
-    // The roll may have ended inside this receipt.
-    const after = await this.safeStatus();
-    if (after && after !== "unknown") throw new PrintError(after);
+    // No check afterwards: status is answered at once, before the buffered image has printed, so it
+    // can't tell that the roll ended inside this receipt, and re-queueing on it would print twice.
   }
 
   private async safeStatus() {
@@ -109,7 +137,7 @@ export class PrintManager implements ReceiptPrinter {
     const s = this.deps.settings();
     if (!this.usb || !s.drawerEnabled) return "none";
     try {
-      await this.deps.transport.write(concat(init(), drawerKick(s.drawerPin, s.drawerPulseMs)));
+      await this.bounded(this.deps.transport.write(concat(init(), drawerKick(s.drawerPin, s.drawerPulseMs))));
       return "opened";
     } catch (e) {
       this.deps.onEvent?.({ type: "drawer_failed", reason: reasonOf(e) });
@@ -161,7 +189,7 @@ export class PrintManager implements ReceiptPrinter {
     } catch {
       // Storage refused: the warning still shows; the receipt can be reprinted from the receipts list.
     }
-    this.deps.onEvent?.({ type: "print_failed", reason, label: row.label, queued });
+    this.deps.onEvent?.({ type: "print_failed", reason, label: row.label, kind: row.kind, queued });
   }
 
   /** Prints a queued job again. True when it printed (and left the queue). */
@@ -177,7 +205,7 @@ export class PrintManager implements ReceiptPrinter {
       } catch (e) {
         const reason = reasonOf(e);
         await this.deps.db.printJobs.update(id, { reason }).catch(() => {});
-        this.deps.onEvent?.({ type: "print_failed", reason, label: row.label, queued: await this.deps.db.printJobs.count().catch(() => 1) });
+        this.deps.onEvent?.({ type: "print_failed", reason, label: row.label, kind: row.kind, queued: await this.deps.db.printJobs.count().catch(() => 1) });
         return false;
       }
     });

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { Locale } from "@/i18n/config";
+import { formatNumber } from "@/lib/format";
 import { DEFAULT_PRINT_SETTINGS, type PrintSettings } from "@/lib/print-settings";
 import type { PosDb } from "../offline/db";
 import { buildDoc, type PosT } from "./build-doc";
@@ -91,7 +92,7 @@ export function usePrinting({ db, registerId, settings }: { db: PosDb; registerI
         // Stays until dismissed: the sale is done, but the customer has no receipt yet.
         toast.warning(t("printer.failedTitle", { label: e.label || "—" }), {
           id: "print-failed",
-          description: `${t(`printer.reasons.${e.reason}`)} ${t("printer.failedHint", { count: String(e.queued) })}`,
+          description: `${t(`printer.reasons.${e.reason}`)} ${t(e.kind === "sale" ? "printer.failedHintSale" : "printer.failedHint", { count: formatNumber(e.queued, locale) })}`,
           duration: Infinity,
           closeButton: true,
         });
@@ -111,7 +112,12 @@ export function usePrinting({ db, registerId, settings }: { db: PosDb; registerI
 
   useEffect(() => {
     void manager.prune();
-    return usb.start();
+    const stop = usb.start();
+    return () => {
+      stop();
+      // Leaving the register: let go of the printer so the next till session can claim it.
+      void usb.release();
+    };
   }, [manager, usb]);
 
   const printing = useMemo(() => ({ manager, usb, supported: webUsbSupported(), settings }), [manager, usb, settings]);

@@ -89,12 +89,23 @@ select is((select print_settings from public.registers where id = :reg_a2), '{}'
 -- ---------------------------------------------------------------------------
 select tests.login_as(:cashier_a);
 select is(public.pos_sync_pull('a1e00000-0000-0000-0000-000000000001', '0', null, null) -> 'register' -> 'print_settings',
-  '{"paper_width":80}'::jsonb, 'the pull returns the register''s printer settings');
+  '{"paper_width":80,"logo_md5":null}'::jsonb, 'the pull returns the register''s printer settings');
 select is(public.pos_sync_pull('a1e00000-0000-0000-0000-000000000001', '0', null, null) -> 'register' ->> 'name', 'A1 R1',
   'beside the rest of the register');
 select ok(public.pos_sync_pull('a1e00000-0000-0000-0000-000000000001', '0', null, null) ? 'billing', 'v4''s billing state is still there');
 select is(tests.hint_of($$ select public.pos_sync_pull('b1e00000-0000-0000-0000-000000000001', '0', null, null) $$),
   'register_unavailable', 'a register of another org still cannot be pulled');
+select tests.logout();
+
+-- The logo itself stays out of the pull (it would travel every 30 seconds): the till gets its md5
+-- and reads the logo from its register row when that changes.
+update public.registers set print_settings = '{"logo":"data:image/png;base64,iVBORw0KGgo="}' where id = :reg_a1;
+select tests.login_as(:cashier_a);
+select is(public.pos_sync_pull('a1e00000-0000-0000-0000-000000000001', '0', null, null) -> 'register' -> 'print_settings',
+  jsonb_build_object('logo_md5', md5('data:image/png;base64,iVBORw0KGgo=')), 'the pull carries the logo''s md5, not the logo');
+select is((select print_settings ->> 'logo' from public.registers where id = :reg_a1), 'data:image/png;base64,iVBORw0KGgo=',
+  'a cashier of the branch can read the logo from the register row');
+select is((select count(*) from public.registers where id = :reg_a2), 0::bigint, 'but not a register of a branch they do not hold');
 select tests.logout();
 
 select has_function_privilege('authenticated', 'private.pos_sync_pull_v4(uuid, text, text, jsonb, integer)', 'execute') is false

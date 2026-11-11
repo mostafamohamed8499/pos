@@ -9,7 +9,11 @@ import type { Outcome, PullAnswer, Transport } from "./transport";
 // settings, open shift and members in full. A pass pages until has_more is false and only then
 // stores the new cursor, so an interrupted pass simply starts over from the old one.
 
-export async function pullAll(db: PosDb, transport: Pick<Transport, "pull">, registerId: string): Promise<Outcome<null>> {
+export async function pullAll(
+  db: PosDb,
+  transport: Pick<Transport, "pull"> & Partial<Pick<Transport, "printLogo">>,
+  registerId: string,
+): Promise<Outcome<null>> {
   const since = (await getMeta<string>(db, "pullCursor")) ?? "0";
   let upper: string | null = null;
   let after: Record<string, unknown> | null = null;
@@ -25,10 +29,27 @@ export async function pullAll(db: PosDb, transport: Pick<Transport, "pull">, reg
       await setMeta(db, "pullCursor", upper);
       await setMeta(db, "lastPullAt", new Date().toISOString());
       if (changed) await setMeta(db, "catalogChangedAt", new Date().toISOString());
+      await syncPrintLogo(db, transport, registerId);
       return { ok: true, data: null };
     }
   }
   return { ok: false, kind: "transient", hint: null, detail: "too many pages" };
+}
+
+/** The receipt logo is fetched only when the server's md5 for it changes; a failed fetch is tried again next pull. */
+async function syncPrintLogo(db: PosDb, transport: Partial<Pick<Transport, "printLogo">>, registerId: string) {
+  const settings = (await db.config.get("register"))?.register.printSettings as { logo_md5?: string | null } | undefined;
+  if (!settings || !("logo_md5" in settings)) return;
+  const want = settings.logo_md5 ?? null;
+  if (want === ((await getMeta<string | null>(db, "printLogoMd5")) ?? null)) return;
+  let logo: string | null = null;
+  if (want) {
+    const res = await transport.printLogo?.(registerId);
+    if (!res?.ok) return;
+    logo = res.data;
+  }
+  await setMeta(db, "printLogo", logo);
+  await setMeta(db, "printLogoMd5", want);
 }
 
 export async function applyPage(db: PosDb, a: PullAnswer) {

@@ -178,6 +178,14 @@ test("thermal printing: raster receipt at the register's width, drawer kick, rep
   expect(out.kicks).toHaveLength(1);
   expect(out.images).toHaveLength(0);
 
+  // Opening the close-shift dialog and cancelling must not open the drawer (it would be an unlogged open).
+  await page.getByRole("button", { name: "Drawer" }).click();
+  await page.getByRole("menuitem", { name: "End shift" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  expect((await sent(page)).kicks).toHaveLength(0);
+
   // The printer is switched off: the sale still completes, with a clear warning and a queued receipt.
   await page.evaluate(() => localStorage.setItem("fakeusb:off", "1"));
   const second = await sell(page, WATER);
@@ -253,7 +261,7 @@ test("an owner sets a register's printer settings in the back office", async ({ 
   await page.getByLabel("Receipt footer").fill("See you soon");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText(/Printer settings saved/)).toBeVisible();
-  const saved = JSON.parse(sql(`select print_settings from public.registers where store_id = '${STORE}'`));
+  const saved = JSON.parse(sql(`select print_settings from public.registers where store_id = '${STORE}' and code = 'R1'`));
   expect(saved).toMatchObject({ paper_width: 80, copies: 2, drawer_pin: 5, drawer_pulse_ms: 120, footer: "See you soon", auto_cut: true });
   await context.close();
 });

@@ -911,7 +911,7 @@
       "viaBrowser": "Print with the browser",
       "dismiss": "Dismiss",
       "failedTitle": "Not printed: {label}",
-      "failedHint": "The sale is saved. Waiting to print: {count}. Open the printer panel to print again.",
+      "failedHint": "Waiting to print: {count}. Open the printer panel to print again.",
       "drawerFailed": "The drawer did not open",
       "drawerUseKey": "The drawer was not opened by the till: use its key.",
       "kinds": {
@@ -937,7 +937,9 @@
         "date": "Date",
         "total": "Total",
         "ok": "If this text is clear and joined, the printer is ready."
-      }
+      },
+      "failedHintSale": "The sale is saved. Waiting to print: {count}. Open the printer panel to print again.",
+      "noSaleRecorded": "No-sale recorded, but the drawer was not opened"
     }
   },
   "posSettings": {
