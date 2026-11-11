@@ -54,6 +54,20 @@ self.addEventListener("message", (event) => {
       })(),
     );
   }
+  // A till page reached by an in-app navigation (after pairing or sign-in) never passed through the
+  // navigate handler below, so the page asks for its document to be kept.
+  if (data.type === "cache-page" && TILL_PAGES.includes(data.path)) {
+    event.waitUntil(
+      (async () => {
+        try {
+          const res = await fetch(data.path, { credentials: "same-origin" });
+          if (res.ok && !res.redirected && res.type === "basic") await (await caches.open(SHELL)).put(data.path, res);
+        } catch {
+          // offline: the copy already cached (if any) stays
+        }
+      })(),
+    );
+  }
 });
 
 self.addEventListener("fetch", (event) => {
