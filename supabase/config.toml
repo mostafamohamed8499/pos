@@ -424,3 +424,36 @@ enabled = true
 # formatted with uppercase keywords, indent 2, max width 180, trailing commas,
 # and column/key alignment. Set to "null" to emit raw, unformatted SQL.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}"
+
+# ---------------------------------------------------------------------------
+# Staging (Supabase project pos-staging, Frankfurt). Pushed with:
+#   RESEND_API_KEY=… pnpm exec supabase config push --project-ref whulmgfjyqkacjklbpyh
+# Only what differs from local is declared here; secrets come from env() at push time, never committed.
+# ---------------------------------------------------------------------------
+[remotes.staging]
+project_id = "whulmgfjyqkacjklbpyh"
+
+[remotes.staging.auth]
+site_url = "https://pos-staging-theta.vercel.app"
+additional_redirect_urls = ["https://pos-staging-theta.vercel.app/auth/callback", "https://pos-staging-theta.vercel.app/auth/confirm**"]
+minimum_password_length = 8
+
+[remotes.staging.auth.rate_limit]
+email_sent = 30
+
+[remotes.staging.auth.email]
+enable_confirmations = true
+
+# Resend's test sender delivers only to the Resend account's own address until the domain is verified.
+[remotes.staging.auth.email.smtp]
+enabled = true
+host = "smtp.resend.com"
+port = 465
+user = "resend"
+pass = "env(RESEND_API_KEY)"
+admin_email = "onboarding@resend.dev"
+sender_name = "POS"
+
+[remotes.staging.auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true

@@ -14,7 +14,7 @@ import { getProvider } from "@/features/billing/providers";
 
 const ADMIN_ERRORS = [
   "mfa_required", "reason_required", "not_pending", "not_approved", "bad_amount", "bad_days", "not_in_trial",
-  "bad_date", "bad_discount", "bad_limits", "bad_features", "bad_plan", "bad_settings", "no_subscription", "quote_stale",
+  "bad_date", "bad_discount", "bad_limits", "bad_features", "bad_plan", "bad_settings", "no_subscription", "quote_stale", "not_found",
 ];
 
 function adminFail(error: PostgrestError | null): { ok: false; error: string } {
@@ -140,4 +140,10 @@ export async function savePlatformSettings(input: z.input<typeof settingsSchema>
   const parsed = settingsSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "bad_settings" };
   return call("admin_save_platform_settings", { p_settings: parsed.data }, ["/admin/settings"]);
+}
+
+/** Queue an undelivered email again now, with a fresh set of tries (audited as platform.email_retry). */
+export async function retryEmail(id: string): Promise<ActionResult> {
+  if (!uuid.safeParse(id).success) return { ok: false, error: "unexpectedError" };
+  return call("admin_retry_email", { p_id: id }, ["/admin/emails"]);
 }

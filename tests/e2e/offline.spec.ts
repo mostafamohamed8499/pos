@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CASHIER, newDevice, openTill, OWNER, sell, sql, STORE, tillState, unlock, waitSynced } from "./till";
+import { CASHIER, newDevice, openTill, OWNER, PASSWORD, sell, sql, STORE, tillState, unlock, waitSynced } from "./till";
 
 // The Phase 4 promise: a till sells all day without internet, and no sale is lost or duplicated.
 
@@ -260,5 +260,29 @@ test("a PIN from before the 6-digit rule must be changed at the next sign-in", a
   await page.getByRole("button", { name: "Save PIN" }).click();
   await page.waitForURL((u) => u.pathname === "/");
   expect(sql("select pin_length from member_pins where member_id = 'd2000000-0000-4000-8000-000000000002'")).toBe("6");
+  await context.close();
+});
+
+test("a till reached by an in-app navigation (never reloaded) still boots offline", async ({ browser }) => {
+  const context = await newDevice(browser);
+  const page = await context.newPage();
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(CASHIER.email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL((u) => !u.pathname.startsWith("/login"));
+  await page.goto("/sell/setup");
+  // Picking the register routes to /sell inside the app: no document request for the worker to keep.
+  await page.getByRole("button", { name: /كاشير 1/ }).click();
+  await page.waitForURL("**/sell");
+  await unlock(page, CASHIER);
+  // The page asks the worker to keep its document.
+  await expect
+    .poll(() => page.evaluate(async () => !!(await (await caches.open("pos-shell-v1")).match("/sell"))), { timeout: 20_000 })
+    .toBe(true);
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText("Who is selling?")).toBeVisible();
   await context.close();
 });
