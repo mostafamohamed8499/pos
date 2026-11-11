@@ -4,7 +4,8 @@ import { createContext, useContext } from "react";
 import type { MemberRow, PosDb, RegisterConfig } from "./db";
 import type { Actor } from "./outbox";
 import type { SyncEngine } from "./sync-engine";
-import type { ShiftReportData } from "../receipt/shift-report-view";
+import type { ShiftReportData } from "../receipt/doc";
+import type { Printing } from "../receipt/printer";
 
 /** The running till: its database and sync engine, who is signed in and who is selling. */
 export type Till = {
@@ -20,6 +21,8 @@ export type Till = {
   lock: () => void;
   /** A paired till's own session: no sign-out (its password exists nowhere), unpairing is done from the back office. */
   isDevice?: boolean;
+  /** Receipts, reports and the cash drawer: USB thermal printer, or the browser dialog. */
+  printing: Printing;
   /** A drawer was closed here: the till shows (and prints) its Z-report, then asks for the next drawer. */
   onShiftClosed: (z: ShiftReportData) => void;
 };

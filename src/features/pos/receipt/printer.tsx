@@ -1,43 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import type { ReceiptData } from "./receipt-data";
-import { CashSlipView, type CashSlipData } from "./cash-slip-view";
-import { ReceiptView } from "./receipt-view";
-import { ReturnReceiptView, type ReturnReceiptData } from "./return-receipt-view";
-import { ShiftReportView, type ShiftReportData } from "./shift-report-view";
+import { useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
+import type { Locale } from "@/i18n/config";
+import { DEFAULT_PRINT_SETTINGS, type PrintSettings } from "@/lib/print-settings";
+import type { PosDb } from "../offline/db";
+import { buildDoc, type PosT } from "./build-doc";
+import type { PrintJob } from "./doc";
+import { PrintSettingsContext, PrintView } from "./doc-view";
+import { PrintManager, type PrintEvent } from "./print-manager";
+import { rasterize } from "./raster";
+import { UsbPrinter, webUsbSupported } from "./usb-transport";
 
-/** A sale receipt, a return receipt, an X/Z shift report or a cash in/out slip: all 80 mm. */
-export type PrintJob =
-  | ReceiptData
-  | { kind: "return"; data: ReturnReceiptData }
-  | { kind: "shift"; data: ShiftReportData }
-  | { kind: "cash"; data: CashSlipData };
-
-export function PrintView({ job }: { job: PrintJob }) {
-  if ("kind" in job && job.kind === "return") return <ReturnReceiptView data={job.data} />;
-  if ("kind" in job && job.kind === "shift") return <ShiftReportView data={job.data} />;
-  if ("kind" in job && job.kind === "cash") return <CashSlipView data={job.data} />;
-  return <ReceiptView data={job as ReceiptData} />;
-}
+export type { PrintJob } from "./doc";
+export type { ReceiptPrinter } from "./print-manager";
 
 /**
- * Anything that can output a receipt. Today: the browser print dialog (80 mm page).
- * An ESC/POS-over-WebUSB printer will implement the same interface (Arabic text has to be
- * sent as a raster image, since thermal printer code pages lack Arabic shaping), and adds
- * openDrawer() for the cash drawer kick (ESC p).
+ * Browser printing: renders the job into a print-only portal and opens the print dialog.
+ * The fallback when no USB printer is chosen for the register (and for Safari / Firefox).
  */
-export interface ReceiptPrinter {
-  print(job: PrintJob): Promise<void>;
-  openDrawer?(): Promise<void>;
-}
-
-/**
- * Browser printing: renders the receipt into a print-only portal and opens the print dialog.
- * Returns the printer plus the element to mount once in the page.
- */
-export function useBrowserPrinter(): { printer: ReceiptPrinter; element: React.ReactNode } {
+function useBrowserPrint(): { print: (job: PrintJob) => Promise<void>; job: PrintJob | null } {
   const [job, setJob] = useState<{ data: PrintJob; done: () => void } | null>(null);
   const jobRef = useRef(job);
   useEffect(() => {
@@ -67,15 +51,92 @@ export function useBrowserPrinter(): { printer: ReceiptPrinter; element: React.R
       }),
     [],
   );
+  return { print, job: job?.data ?? null };
+}
 
-  const element = job
-    ? createPortal(
-        <div id="pos-print" aria-hidden>
-          <PrintView job={job.data} />
-        </div>,
-        document.body,
-      )
-    : null;
+/** The till's printing: the manager everything prints through, the USB printer, and what to mount. */
+export type Printing = {
+  manager: PrintManager;
+  usb: UsbPrinter;
+  /** This browser can talk to USB printers (Chrome / Edge). */
+  supported: boolean;
+  settings: PrintSettings;
+};
 
-  return { printer: { print }, element };
+export function usePrinting({ db, registerId, settings }: { db: PosDb; registerId: string; settings: PrintSettings }): {
+  printing: Printing;
+  element: React.ReactNode;
+} {
+  const t = useTranslations("pos");
+  const locale = useLocale() as Locale;
+  const browser = useBrowserPrint();
+
+  const usb = useMemo(() => new UsbPrinter(`pos:printer:${registerId}`), [registerId]);
+  // The manager lives as long as the register; what changes (settings, language) is swapped in below.
+  const manager = useMemo(
+    () =>
+      new PrintManager({
+        db,
+        transport: usb,
+        settings: () => DEFAULT_PRINT_SETTINGS,
+        rasterize: () => Promise.reject(new Error("not ready")),
+        browserPrint: () => Promise.resolve(),
+      }),
+    [db, usb],
+  );
+  const browserPrint = browser.print;
+  useEffect(() => {
+    const onEvent = (e: PrintEvent) => {
+      if (e.type === "print_failed") {
+        // Stays until dismissed: the sale is done, but the customer has no receipt yet.
+        toast.warning(t("printer.failedTitle", { label: e.label || "—" }), {
+          id: "print-failed",
+          description: `${t(`printer.reasons.${e.reason}`)} ${t("printer.failedHint", { count: String(e.queued) })}`,
+          duration: Infinity,
+          closeButton: true,
+        });
+      } else if (e.type === "drawer_failed") {
+        toast.warning(t("printer.drawerFailed"), { id: "drawer-failed", description: t(`printer.reasons.${e.reason}`), duration: 15_000 });
+      } else {
+        toast.dismiss("print-failed");
+      }
+    };
+    manager.configure({
+      settings: () => settings,
+      rasterize: (job) => rasterize(buildDoc(job, t as unknown as PosT, locale, settings)),
+      browserPrint,
+      onEvent,
+    });
+  }, [manager, t, locale, settings, browserPrint]);
+
+  useEffect(() => {
+    void manager.prune();
+    return usb.start();
+  }, [manager, usb]);
+
+  const printing = useMemo(() => ({ manager, usb, supported: webUsbSupported(), settings }), [manager, usb, settings]);
+  const element = (
+    <PrintSettingsContext.Provider value={settings}>
+      {browser.job
+        ? createPortal(
+            <div id="pos-print" aria-hidden style={{ width: `${settings.paperWidth}mm` }}>
+              <PrintView job={browser.job} />
+            </div>,
+            document.body,
+          )
+        : null}
+    </PrintSettingsContext.Provider>
+  );
+  return { printing, element };
+}
+
+/** Re-renders when the USB printer connects, disconnects or is chosen / forgotten. */
+export function useUsbState(usb: UsbPrinter) {
+  const snapshot = useCallback(() => `${usb.selected}|${usb.connected}|${usb.name ?? ""}`, [usb]);
+  useSyncExternalStore(
+    useCallback((fn) => usb.subscribe(fn), [usb]),
+    snapshot,
+    () => "",
+  );
+  return { selected: usb.selected, connected: usb.connected, name: usb.name };
 }

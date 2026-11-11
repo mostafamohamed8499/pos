@@ -12,7 +12,7 @@ import { resizeImage } from "@/features/catalog/images";
 import type { Locale } from "@/i18n/config";
 import { formatEgp, parseEgp } from "@/lib/money";
 import type { CashMovementRow } from "../offline/db";
-import type { CashSlipData } from "../receipt/cash-slip-view";
+import type { CashSlipData } from "../receipt/doc";
 import { queueCashMovement } from "../offline/outbox";
 import { useTill } from "../offline/till-context";
 import { useApprovalGate, useCan } from "./approval-gate";

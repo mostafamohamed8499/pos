@@ -32,7 +32,6 @@ import { useTill } from "../offline/till-context";
 import { transport } from "../offline/transport";
 import { loadAutoPrint, saveAutoPrint, type ParkedCart } from "../parked";
 import type { TenderLine } from "../payments";
-import { useBrowserPrinter } from "../receipt/printer";
 import { receiptFromSale, type ReceiptData } from "../receipt/receipt-data";
 import { useBarcodeScanner } from "../scanner";
 import type { PosContext, PosVariant } from "../types";
@@ -42,7 +41,7 @@ import { CashMovementDialog } from "./cash-movement-dialog";
 import { CloseShiftDialog } from "./close-shift-dialog";
 import { ReturnDialog } from "./return-dialog";
 import { ShiftReportDialog } from "./shift-report-dialog";
-import type { ShiftReportData } from "../receipt/shift-report-view";
+import type { ShiftReportData } from "../receipt/doc";
 import type { PermissionKey } from "@/lib/permissions";
 import { CartPanel } from "./cart-panel";
 import { CustomerSheet } from "./customer-sheet";
@@ -52,6 +51,7 @@ import { OrderDiscountDialog } from "./order-discount-dialog";
 import { PaymentDialog } from "./payment-dialog";
 import { ProductGrid, type ProductGridHandle } from "./product-grid";
 import { ReceiptDialog } from "./receipt-dialog";
+import { PrinterSheet } from "./printer-sheet";
 import { SyncSheet } from "./sync-status";
 import { TillBillingBar, useTillBilling } from "./billing-bar";
 import { PosTopBar, ShortcutsHelp } from "./top-bar";
@@ -72,6 +72,7 @@ type Dialog =
   | "confirmNew"
   | "takeover"
   | "sync"
+  | "printer"
   | "cart"
   | "return"
   | "cash"
@@ -131,7 +132,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
   const finishingCart =
     cart.lines.length > 0 && restrictAt !== null && Date.parse(cart.firstLineAt ?? cart.startedAt) < restrictAt;
   const salesPaused = billing.kind === "restricted" && !finishingCart;
-  const { printer, element: printElement } = useBrowserPrinter();
+  const printer = till.printing.manager;
 
   const priced = useMemo(() => priceCart(cart, pos.pricesIncludeTax), [cart, pos.pricesIncludeTax]);
   const can = useCan();
@@ -335,9 +336,12 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     const clientUuid = crypto.randomUUID();
     const approval = await permit("no_sale", 0, clientUuid, t("voids.noSaleDescription"));
     if (approval === false) return;
-    await printer.openDrawer?.();
+    // Logged first: a drawer that fails to open (printer off) must not lose the record.
+    const kick = printer.openDrawer();
     await logEvent("no_sale", 0, approval, { clientUuid });
-    toast.success(t("voids.noSaleLogged"));
+    const opened = await kick;
+    if (opened === "opened") toast.success(t("voids.noSaleLogged"));
+    else toast.warning(t("voids.noSaleLogged"), { description: t("printer.drawerUseKey") });
   }
 
   async function showXReport() {
@@ -453,6 +457,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
   async function completeSale(payments: TenderLine[]) {
     setSubmitting(true);
     let sale: SaleRow;
+    let cashBack = false;
     const offline = !navigator.onLine || !engine.state.online;
     try {
       if (exchange) {
@@ -461,8 +466,10 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
         });
         sale = done.sale;
         setExchange(null);
-        printReturn(done.ret);
+        // One drawer kick for the whole exchange, with the sale's receipt below.
+        printReturn(done.ret, false);
         const back = done.ret.total - Math.min(done.ret.total, priced.total);
+        cashBack = back > 0;
         if (back > 0) toast.info(t("exchange.giveBack", { amount: formatEgp(back, locale) }), { duration: 10_000 });
       } else {
         sale = await queueSale(db, { cart, payments, priced, config, seller: actor, sessionMemberId, deviceId: till.deviceId, offline });
@@ -480,15 +487,20 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
     gridRef.current?.reload();
     const data = showReceipt(sale, !sale.alreadySold);
     if (sale.alreadySold) toast.warning(t("alreadySold", { number: sale.receiptNumber }));
-    else if (autoPrint) void printer.print(data);
+    else {
+      // Cash in or out of the drawer: it opens whether or not the receipt prints.
+      const drawer = cashBack || sale.changeDue > 0 || payments.some((p) => p.method === "cash" && p.amount > 0);
+      if (autoPrint) void printer.print(data, { drawer });
+      else if (drawer) void printer.openDrawer();
+    }
     setSubmitting(false);
   }
 
-  function printReturn(ret: import("../offline/db").ReturnRow) {
-    void printer.print({
-      kind: "return",
-      data: { orgName: pos.orgName, storeName: pos.store.name, storePhone: pos.store.phone, registerName: pos.register.name, ret },
-    });
+  function printReturn(ret: import("../offline/db").ReturnRow, drawer = ret.refunds.some((f) => f.method === "cash" && f.amount > 0)) {
+    void printer.print(
+      { kind: "return", data: { orgName: pos.orgName, storeName: pos.store.name, storePhone: pos.store.phone, registerName: pos.register.name, ret } },
+      { drawer },
+    );
   }
 
   /** Reprinting a past receipt is a permission of its own, and logged. */
@@ -651,7 +663,12 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
         onCash={() => setDialog("cash")}
         onNoSale={() => void noSale()}
         onXReport={() => void showXReport()}
-        onCloseShift={() => setDialog("closeShift")}
+        onCloseShift={() => {
+          setDialog("closeShift");
+          // The drawer is counted next.
+          void printer.openDrawer();
+        }}
+        onPrinter={() => setDialog("printer")}
         onHelp={() => setDialog("help")}
         autoPrint={autoPrint}
         onAutoPrint={(v) => {
@@ -803,6 +820,7 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
       />
       <ReceiptsSheet open={dialog === "receipts"} onClose={close} onOpenReceipt={(id) => void openReceipt(id)} />
       <SyncSheet open={dialog === "sync"} onClose={close} />
+      <PrinterSheet open={dialog === "printer"} onClose={close} onTestDrawer={() => void noSale()} />
       <ReceiptDialog
         receipt={dialog === "receipt" ? (receipt?.data ?? null) : null}
         changeDue={receipt?.afterSale ? receipt.changeDue : undefined}
@@ -836,9 +854,10 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
         onSaved={(slip) => {
           // The slip goes in the drawer: printed now, or from the confirmation when auto-print is off.
           if (autoPrint) {
-            void printer.print({ kind: "cash", data: slip });
+            void printer.print({ kind: "cash", data: slip }, { drawer: true });
             toast.success(t("cash.saved"));
           } else {
+            void printer.openDrawer();
             toast.success(t("cash.saved"), {
               action: { label: t("cash.printSlip"), onClick: () => void printer.print({ kind: "cash", data: slip }) },
               duration: 15_000,
@@ -878,7 +897,6 @@ function SellScreenInner({ pos, initialCart }: { pos: PosContext; initialCart: C
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {printElement}
       <span className="sr-only" aria-live="polite">
         {cart.lines.length > 0 ? t("totalLive", { amount: formatEgp(priced.total, locale) }) : ""}
       </span>

@@ -80,7 +80,14 @@ export async function applyPage(db: PosDb, a: PullAnswer) {
           scaleFormat: a.store.scale_barcode,
           isActive: a.store.is_active,
         },
-        register: { id: a.register.id, name: a.register.name, code: a.register.code, isActive: a.register.is_active },
+        register: {
+          id: a.register.id,
+          name: a.register.name,
+          code: a.register.code,
+          isActive: a.register.is_active,
+          // An older server answer keeps what the till already has.
+          printSettings: a.register.print_settings ?? current?.register.printSettings,
+        },
         shift,
         billing: mergeBilling(current?.billing, a.billing),
         updatedAt: new Date().toISOString(),

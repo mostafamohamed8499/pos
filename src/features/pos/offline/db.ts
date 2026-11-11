@@ -56,7 +56,8 @@ export type RegisterConfig = {
     scaleFormat: unknown;
     isActive: boolean;
   };
-  register: { id: string; name: string; code: string; isActive: boolean };
+  /** `printSettings`: registers.print_settings as pulled (parsePrintSettings fills the defaults). */
+  register: { id: string; name: string; code: string; isActive: boolean; printSettings?: unknown };
   /** The open shift: from the server, or opened on this device and not synced yet (`pending`). */
   shift: {
     id: string;
@@ -305,6 +306,18 @@ export type ClosedShiftRow = {
   server?: { expected: number; variance: number; status: string } | null;
 };
 
+/** A printout the printer didn't take (off, unplugged, out of paper): kept until printed or dismissed. */
+export type PrintJobRow = {
+  id: string;
+  job: import("../receipt/doc").PrintJob;
+  kind: import("../receipt/doc").PrintJobKind;
+  /** Receipt / report number shown in the queue. */
+  label: string;
+  copies: number;
+  reason: import("../receipt/usb-transport").PrintFailure;
+  createdAt: string;
+};
+
 export class PosDb extends Dexie {
   meta!: Table<MetaRow, MetaKey>;
   config!: Table<RegisterConfig, "register">;
@@ -328,6 +341,7 @@ export class PosDb extends Dexie {
   attachments!: Table<AttachmentRow, string>;
   events!: Table<EventRow, string>;
   closedShifts!: Table<ClosedShiftRow, string>;
+  printJobs!: Table<PrintJobRow, string>;
 
   constructor(name: string) {
     super(name);
@@ -359,6 +373,8 @@ export class PosDb extends Dexie {
     });
     // Sales of a shift are found by its id (a shift opened offline gets the server's open time later).
     this.version(4).stores({ sales: "clientUuid, createdAt, syncStatus, shiftId" });
+    // The reprint queue: printouts a thermal printer failed to take.
+    this.version(5).stores({ printJobs: "id, createdAt" });
   }
 }
 

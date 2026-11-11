@@ -4,7 +4,8 @@ import { useTranslations } from "next-intl";
 import { PrinterIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ShiftReportView, type ShiftReportData } from "../receipt/shift-report-view";
+import type { ShiftReportData } from "../receipt/doc";
+import { PrintView } from "../receipt/doc-view";
 
 /** An X- or Z-report on screen, with a print button (80 mm). */
 export function ShiftReportDialog({
@@ -26,7 +27,7 @@ export function ShiftReportDialog({
         </DialogHeader>
         {data && (
           <div className="rounded-md border bg-white">
-            <ShiftReportView data={data} />
+            <PrintView job={{ kind: "shift", data }} />
           </div>
         )}
         <DialogFooter>

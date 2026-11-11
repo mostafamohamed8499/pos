@@ -763,14 +763,14 @@ isOneToOne: false
                   ]
                 },"registers": {
                   Row: {
-                    "code": string,"created_at": string,"device_id": string | null,"id": string,"is_active": boolean,"last_seen_at": string | null,"name": string,"org_id": string,"paired_member_id": string | null,"store_id": string,"updated_at": string
+                    "code": string,"created_at": string,"device_id": string | null,"id": string,"is_active": boolean,"last_seen_at": string | null,"name": string,"org_id": string,"paired_member_id": string | null,"print_settings": NonNullable<Json>,"store_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"device_id"?: string | null,"id"?: string,"is_active"?: boolean,"last_seen_at"?: string | null,"name": string,"org_id": string,"paired_member_id"?: string | null,"store_id": string,"updated_at"?: string
+                    "code": string,"created_at"?: string,"device_id"?: string | null,"id"?: string,"is_active"?: boolean,"last_seen_at"?: string | null,"name": string,"org_id": string,"paired_member_id"?: string | null,"print_settings"?: NonNullable<Json>,"store_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"device_id"?: string | null,"id"?: string,"is_active"?: boolean,"last_seen_at"?: string | null,"name"?: string,"org_id"?: string,"paired_member_id"?: string | null,"store_id"?: string,"updated_at"?: string
+                    "code"?: string,"created_at"?: string,"device_id"?: string | null,"id"?: string,"is_active"?: boolean,"last_seen_at"?: string | null,"name"?: string,"org_id"?: string,"paired_member_id"?: string | null,"print_settings"?: NonNullable<Json>,"store_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1368,6 +1368,9 @@ isOneToOne: false
                            },
 "set_my_pin":
 { Args: { "p_org_id": string,"p_pin": string,"p_secret": string,"p_wrapped": Json }; Returns: string
+                           },
+"set_register_print_settings":
+{ Args: { "p_register_id": string,"p_settings": Json }; Returns: undefined
                            },
 "set_staff_status":
 { Args: { "p_active": boolean,"p_member_id": string,"p_pin"?: string }; Returns: Json

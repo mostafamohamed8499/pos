@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { PrinterSettingsCard } from "@/features/pos/components/printer-settings-card";
 import { PairingPanel, type CodeRow, type DeviceRow } from "@/features/staff/components/pairing-panel";
 import { requireEditor } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -10,7 +11,7 @@ export default async function RegistersPage() {
   if (!ctx.store) return <p className="text-muted-foreground">{t("noBranch")}</p>;
   const supabase = await createClient();
   const [registersRes, devicesRes, codesRes] = await Promise.all([
-    supabase.from("registers").select("id, name").eq("store_id", ctx.store.id).eq("is_active", true).order("code"),
+    supabase.from("registers").select("id, name, print_settings").eq("store_id", ctx.store.id).eq("is_active", true).order("code"),
     supabase.rpc("store_devices", { p_store_id: ctx.store.id }),
     supabase
       .from("pairing_codes")
@@ -37,6 +38,7 @@ export default async function RegistersPage() {
         devices={devicesRes.data as DeviceRow[]}
         codes={codesRes.data as CodeRow[]}
       />
+      <PrinterSettingsCard registers={registersRes.data} />
     </div>
   );
 }
