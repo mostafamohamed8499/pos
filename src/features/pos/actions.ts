@@ -185,8 +185,21 @@ export async function resetPinWithPassword(input: z.input<typeof forgotPinSchema
     const weak = parsed.error.issues.some((i) => i.path[0] === "pin");
     return { ok: false, error: weak ? "weak_pin" : "validation" };
   }
+  // Before any password is tried: the person picked must be an owner/manager of this org, the email
+  // (asked when they aren't the one signed in here) must be theirs, and tries are throttled.
+  const supabase = await createClient();
+  const pre = await supabase.rpc("forgot_pin_precheck", {
+    p_org_id: ctx.org.id,
+    p_member_id: parsed.data.memberId,
+    // Empty for the signed-in person (the function only needs it for someone else).
+    p_email: parsed.data.email ?? "",
+  });
+  const answer = pre.data as { ok: boolean; reason?: string } | null;
+  if (pre.error || !answer) return { ok: false, error: "unexpected" };
+  if (!answer.ok) return { ok: false, error: answer.reason ?? "unexpected" };
   const email = parsed.data.email ?? ctx.user.email;
   if (!email) return { ok: false, error: "email_required" };
+  const register = (await cookies()).get(POS_REGISTER_COOKIE)?.value ?? null;
 
   const fresh = createStatelessClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -202,10 +215,12 @@ export async function resetPinWithPassword(input: z.input<typeof forgotPinSchema
       p_pin: parsed.data.pin,
       p_secret: parsed.data.secret,
       p_wrapped: parsed.data.wrapped,
+      p_context: { session_user_id: ctx.user.id, register_id: register },
     });
     if (error) {
-      const known = ["weak_pin", "not_this_person", "ask_manager", "reauth_required"];
-      return { ok: false, error: known.includes(error.hint ?? "") ? error.hint! : "unexpected" };
+      const known = ["weak_pin", "ask_manager", "reauth_required"];
+      // not_this_person can't happen after the precheck (the email is the member's); never say more than "wrong".
+      return { ok: false, error: known.includes(error.hint ?? "") ? error.hint! : error.hint === "not_this_person" ? "wrong_password" : "unexpected" };
     }
     revalidatePath("/settings/pos");
     return ok({ keyId: data });

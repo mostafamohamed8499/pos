@@ -12,19 +12,23 @@ function ownerPinState() {
               join auth.users u on u.id = m.user_id where u.email = '${OWNER.email}'`);
 }
 
+function restoreSeedPin() {
+  sql(`update public.member_pins p set pin_hash = extensions.crypt('${OWNER.pin}', extensions.gen_salt('bf', 8)),
+              failed_attempts = 0, locked_until = null, must_change = false
+       from public.org_members m join auth.users u on u.id = m.user_id
+       where p.member_id = m.id and u.email = '${OWNER.email}'`);
+}
+
 test.beforeEach(() => {
+  restoreSeedPin();
+  sql("delete from private.forgot_pin_attempts");
   sql("delete from public.register_devices");
   sql(`update public.shifts set status = 'closed', closed_at = now(), closed_by = opened_by, counted_cash = 0
        where status = 'open' and store_id = '${STORE}'`);
 });
 
-// Later specs unlock with the seed PIN: put it back whatever happened above.
-test.afterAll(() => {
-  sql(`update public.member_pins p set pin_hash = extensions.crypt('${OWNER.pin}', extensions.gen_salt('bf', 8)),
-              failed_attempts = 0, locked_until = null, must_change = false
-       from public.org_members m join auth.users u on u.id = m.user_id
-       where p.member_id = m.id and u.email = '${OWNER.email}'`);
-});
+// Later specs unlock with the seed PIN: put it back whatever happened here.
+test.afterAll(restoreSeedPin);
 
 test("an owner who forgot their PIN resets it with the account password; a cashier is sent to a manager", async ({ browser }) => {
   const context = await newDevice(browser);
@@ -93,5 +97,46 @@ test("an owner who forgot their PIN resets it with the account password; a cashi
   await page.getByPlaceholder("PIN").press("Enter");
   await expect(page.getByText("Wrong PIN.")).toBeVisible();
   await unlock(page, { name: OWNER.name, pin: NEW_PIN });
+  await context.close();
+});
+
+test("on a till signed in as someone else, the owner gives their email too; another account's email is refused", async ({ browser }) => {
+  const context = await newDevice(browser);
+  const page = await context.newPage();
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(CASHIER.email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL((u) => !u.pathname.startsWith("/login"));
+  await page.goto("/sell/setup");
+  await page.getByRole("button", { name: /كاشير 1/ }).click();
+  await page.waitForURL("**/sell");
+  await expect(page.getByText("Who is selling?")).toBeVisible();
+
+  await page.getByRole("radio", { name: OWNER.name }).click();
+  await page.getByRole("button", { name: "Forgot PIN?" }).click();
+  const dialog = page.getByRole("dialog");
+  // The cashier's own (correct) password with the cashier's email must not reset the owner's PIN.
+  await dialog.getByLabel("Your email").fill(CASHIER.email);
+  await dialog.getByLabel("Account password").fill(PASSWORD);
+  await dialog.getByLabel("New PIN", { exact: true }).fill(NEW_PIN);
+  await dialog.getByLabel("New PIN again").fill(NEW_PIN);
+  await dialog.getByRole("button", { name: "Reset PIN" }).click();
+  await expect(dialog.getByText(/Wrong email or password/)).toBeVisible();
+  expect(ownerPinState()).toBe("0|false");
+
+  await dialog.getByLabel("Your email").fill(OWNER.email);
+  await dialog.getByLabel("Account password").fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Reset PIN" }).click();
+  await expect(page.getByText("Who is selling?")).toBeHidden({ timeout: 30_000 });
+  expect(ownerPinState()).toBe("0|true");
+  // The audit row says which till session it was done from.
+  expect(
+    sql(`select (a.new_data -> 'via' ->> 'session_user_id') = (select id::text from auth.users where email = '${CASHIER.email}')
+         from public.audit_log a where a.action = 'pin.reset_by_password' order by a.created_at desc limit 1`),
+  ).toBe("t");
+  // The cashier's session on the till is still signed in.
+  await page.reload();
+  await expect(page.getByText("Who is selling?")).toBeVisible();
   await context.close();
 });
