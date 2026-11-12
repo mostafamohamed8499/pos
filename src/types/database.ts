@@ -1326,6 +1326,9 @@ isOneToOne: false
 "resend_invitation":
 { Args: { "p_id": string }; Returns: Json
                            },
+"reset_my_pin_with_password":
+{ Args: { "p_member_id": string,"p_org_id": string,"p_pin": string,"p_secret": string,"p_wrapped": Json }; Returns: string
+                           },
 "reset_staff_pin":
 { Args: { "p_member_id": string,"p_pin": string,"p_secret": string,"p_wrapped": Json }; Returns: string
                            },

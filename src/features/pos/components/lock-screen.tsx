@@ -10,6 +10,7 @@ import type { Locale } from "@/i18n/config";
 import { formatDateTime } from "@/lib/format";
 import { devicePepper, type MemberRow, type PosDb } from "../offline/db";
 import { setMyPin } from "../actions";
+import { ForgotPinDialog } from "./forgot-pin-dialog";
 import { rememberKey, verifyPin } from "../offline/identity";
 import { createMemberKey, fromBase64, importSigningKey } from "../offline/keys";
 import { transport } from "../offline/transport";
@@ -66,6 +67,7 @@ export function LockScreen({
   const [changing, setChanging] = useState<{ oldPin: string; newPin: string | null } | null>(null);
   const [error, setError] = useState<{ reason: string; until?: number } | null>(null);
   const [pending, startTransition] = useTransition();
+  const [forgot, setForgot] = useState(false);
   const pinRef = useRef<HTMLInputElement>(null);
   const member = usable.find((m) => m.memberId === selected) ?? null;
   const mode = !member
@@ -216,6 +218,7 @@ export function LockScreen({
                     className="h-12"
                     onClick={() => {
                       setSelected(m.memberId);
+                      setForgot(false);
                       setChanging(null);
                       setError(null);
                       setPin("");
@@ -288,9 +291,49 @@ export function LockScreen({
             <Button type="submit" size="lg" className="h-12" disabled={!member || pending || pin.length < (mode === "change" ? 6 : 4)}>
               {mode === "setPin" ? t("setPin") : mode === "enroll" ? t("enroll") : mode === "change" ? t("changePin") : t("unlock")}
             </Button>
+            {member && (mode === "unlock" || mode === "enroll" || mode === "current") && (
+              <Button type="button" variant="link" className="self-center" onClick={() => setForgot(true)}>
+                {t("forgot.link")}
+              </Button>
+            )}
+            {/* Cashiers have no password path: a manager resets their PIN from Staff. */}
+            {member && forgot && !isApprover(member) && (
+              <p role="status" className="rounded-md border bg-muted p-3 text-sm">
+                {t("forgot.askManager")}
+              </p>
+            )}
           </form>
         </CardContent>
       </Card>
+      {member && isApprover(member) && (
+        <ForgotPinDialog
+          open={forgot}
+          member={member}
+          needsEmail={member.memberId !== sessionMemberId}
+          onClose={() => setForgot(false)}
+          onReset={async (newPin) => {
+            // The server revoked every key of this member: drop the local ones and the local lockout,
+            // then enroll this till with the new PIN.
+            await db.tillKeys.where("memberId").equals(member.memberId).delete();
+            await db.pinThrottle.delete(member.memberId);
+            await db.members.update(member.memberId, { mustChange: false });
+            setChanging(null);
+            setPin("");
+            setError(null);
+            onPinSet?.();
+            const bound = await createMemberKey(newPin, undefined, await devicePepper(db));
+            const enrolled = await transport.enrollTillKey({ registerId, deviceId, memberId: member.memberId, pin: newPin, ...bound });
+            setForgot(false);
+            // The PIN is reset either way; if this till couldn't be set up now, they enter the new PIN here.
+            if (!enrolled.ok) return setError({ reason: enrolled.kind === "network" ? "offline" : (enrolled.hint ?? "offline") });
+            if (!enrolled.data.ok || !enrolled.data.key_id) return setError({ reason: enrolled.data.reason ?? "unexpected" });
+            await db.tillKeys.put({ memberId: member.memberId, keyId: enrolled.data.key_id, wrapped: bound.wrapped });
+            await db.members.update(member.memberId, { mustChange: false, keyId: enrolled.data.key_id, wrapped: bound.wrapped });
+            rememberKey(member.memberId, await importSigningKey(fromBase64(bound.secret)), enrolled.data.key_id);
+            onUnlock({ ...member, mustChange: false });
+          }}
+        />
+      )}
     </div>
   );
 }

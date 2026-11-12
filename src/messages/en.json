@@ -683,7 +683,31 @@
       "changePinConfirm": "Enter the new PIN again",
       "changePinDescription": "Your PIN was set by someone else. Choose a new one before selling (needs the internet).",
       "changePin": "Save new PIN",
-      "currentPinTitle": "Enter your current PIN"
+      "currentPinTitle": "Enter your current PIN",
+      "forgot": {
+        "link": "Forgot PIN?",
+        "askManager": "Ask a manager or the owner to reset your PIN from the Staff page. You will choose your own new PIN the next time you unlock the till.",
+        "title": "Reset your PIN",
+        "description": "{name}: enter your account password, then choose a new 6-digit PIN. This needs the internet.",
+        "email": "Your email",
+        "password": "Account password",
+        "newPin": "New PIN",
+        "confirmPin": "New PIN again",
+        "submit": "Reset PIN",
+        "errors": {
+          "wrong_password": "Wrong email or password. If you sign in with a PIN only, ask the owner to reset it.",
+          "too_many_attempts": "Too many attempts. Try again in a few minutes.",
+          "weak_pin": "Weak PIN: 6 digits, not repeated or in sequence.",
+          "pin_mismatch": "The two PINs don't match.",
+          "offline": "No connection. Resetting a PIN needs the internet.",
+          "not_this_person": "This password belongs to another account, not the person selected.",
+          "ask_manager": "Your PIN can only be reset by a manager or the owner, from the Staff page.",
+          "reauth_required": "Enter your password again.",
+          "email_required": "Enter your email.",
+          "validation": "Check what you entered and try again.",
+          "unexpected": "Something went wrong. Please try again."
+        }
+      }
     },
     "sync": {
       "title": "Sync",
