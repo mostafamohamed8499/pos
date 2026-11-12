@@ -1204,6 +1204,9 @@ isOneToOne: false
 "find_order_for_return":
 { Args: { "p_receipt_number": string,"p_store_id": string }; Returns: Json
                            },
+"forgot_pin_precheck":
+{ Args: { "p_email": string,"p_member_id": string,"p_org_id": string }; Returns: Json
+                           },
 "get_invitation":
 { Args: { "p_token": string }; Returns: Json
                            },
@@ -1325,6 +1328,9 @@ isOneToOne: false
                            },
 "resend_invitation":
 { Args: { "p_id": string }; Returns: Json
+                           },
+"reset_my_pin_with_password":
+{ Args: { "p_context"?: Json,"p_member_id": string,"p_org_id": string,"p_pin": string,"p_secret": string,"p_wrapped": Json }; Returns: string
                            },
 "reset_staff_pin":
 { Args: { "p_member_id": string,"p_pin": string,"p_secret": string,"p_wrapped": Json }; Returns: string

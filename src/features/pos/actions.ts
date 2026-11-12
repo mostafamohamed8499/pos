@@ -8,7 +8,9 @@ import { fail, ok, type ActionResult } from "@/lib/action-result";
 import { normalizeNumberInput } from "@/lib/numbers";
 import { printSettingsSchema } from "@/lib/print-settings";
 import { isValidScaleFormat } from "@/lib/scale-barcode";
+import { createClient as createStatelessClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import type { Database } from "@/types/database";
 import { POS_REGISTER_COOKIE } from "./queries";
 
 const YEAR = 60 * 60 * 24 * 365;
@@ -161,4 +163,69 @@ export async function setMyPin(input: z.input<typeof pinSchema>): Promise<Action
   if (error) return fail(error);
   revalidatePath("/settings/pos");
   return ok({ keyId: data });
+}
+
+const forgotPinSchema = pinSchema.extend({
+  memberId: z.uuid(),
+  /** Needed when the person isn't the one signed in on this till (a paired till, another user's session). */
+  email: z.email().max(254).optional(),
+  password: z.string().min(1).max(200),
+});
+
+/**
+ * Forgot PIN on the lock screen: an owner or manager re-enters their account password and chooses a
+ * new PIN. The password is checked by a fresh sign-in that lives only for this call (never the
+ * till's own session), and the database accepts the reset only from such a just-made password
+ * session (reset_my_pin_with_password), for that same member. Cashiers are reset by a manager.
+ */
+export async function resetPinWithPassword(input: z.input<typeof forgotPinSchema>): Promise<ActionResult<{ keyId: string }>> {
+  const ctx = await requireAppContext();
+  const parsed = forgotPinSchema.safeParse(input);
+  if (!parsed.success) {
+    const weak = parsed.error.issues.some((i) => i.path[0] === "pin");
+    return { ok: false, error: weak ? "weak_pin" : "validation" };
+  }
+  // Before any password is tried: the person picked must be an owner/manager of this org, the email
+  // (asked when they aren't the one signed in here) must be theirs, and tries are throttled.
+  const supabase = await createClient();
+  const pre = await supabase.rpc("forgot_pin_precheck", {
+    p_org_id: ctx.org.id,
+    p_member_id: parsed.data.memberId,
+    // Empty for the signed-in person (the function only needs it for someone else).
+    p_email: parsed.data.email ?? "",
+  });
+  const answer = pre.data as { ok: boolean; reason?: string } | null;
+  if (pre.error || !answer) return { ok: false, error: "unexpected" };
+  if (!answer.ok) return { ok: false, error: answer.reason ?? "unexpected" };
+  const email = parsed.data.email ?? ctx.user.email;
+  if (!email) return { ok: false, error: "email_required" };
+  const register = (await cookies()).get(POS_REGISTER_COOKIE)?.value ?? null;
+
+  const fresh = createStatelessClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const signIn = await fresh.auth.signInWithPassword({ email, password: parsed.data.password });
+  if (signIn.error || !signIn.data.session) {
+    return { ok: false, error: signIn.error?.status === 429 ? "too_many_attempts" : "wrong_password" };
+  }
+  try {
+    const { data, error } = await fresh.rpc("reset_my_pin_with_password", {
+      p_org_id: ctx.org.id,
+      p_member_id: parsed.data.memberId,
+      p_pin: parsed.data.pin,
+      p_secret: parsed.data.secret,
+      p_wrapped: parsed.data.wrapped,
+      p_context: { session_user_id: ctx.user.id, register_id: register },
+    });
+    if (error) {
+      const known = ["weak_pin", "ask_manager", "reauth_required"];
+      // not_this_person can't happen after the precheck (the email is the member's); never say more than "wrong".
+      return { ok: false, error: known.includes(error.hint ?? "") ? error.hint! : error.hint === "not_this_person" ? "wrong_password" : "unexpected" };
+    }
+    revalidatePath("/settings/pos");
+    return ok({ keyId: data });
+  } finally {
+    // Only the session made above; the till's own session is untouched.
+    await fresh.auth.signOut({ scope: "local" }).catch(() => {});
+  }
 }
